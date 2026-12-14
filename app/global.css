@@ -254,3 +254,52 @@ table {
     transition: none;
   }
 }
+
+/* ---------- Landing panels ---------- */
+/* Each corner's panel slides in from its own edge. Phones get a bottom sheet,
+   and reduced motion gets a plain fade. */
+@keyframes panel-from-left { from { transform: translateX(-100%); } }
+@keyframes panel-from-right { from { transform: translateX(100%); } }
+@keyframes panel-from-bottom { from { transform: translateY(100%); } }
+@keyframes panel-to-left { to { transform: translateX(-100%); } }
+@keyframes panel-to-right { to { transform: translateX(100%); } }
+@keyframes panel-to-bottom { to { transform: translateY(100%); } }
+@keyframes panel-fade-in { from { opacity: 0; } }
+@keyframes panel-fade-out { to { opacity: 0; } }
+
+.panel-overlay[data-state='open'] { animation: panel-fade-in 300ms ease both; }
+.panel-overlay[data-state='closed'] { animation: panel-fade-out 200ms ease both; }
+
+.panel[data-state='open'] { animation: panel-from-bottom 420ms cubic-bezier(0.3, 0.7, 0.2, 1) both; }
+.panel[data-state='closed'] { animation: panel-to-bottom 260ms cubic-bezier(0.4, 0, 1, 1) both; }
+
+@media (min-width: 640px) {
+  .panel[data-side='left'][data-state='open'] { animation-name: panel-from-left; }
+  .panel[data-side='left'][data-state='closed'] { animation-name: panel-to-left; }
+  .panel[data-side='right'][data-state='open'] { animation-name: panel-from-right; }
+  .panel[data-side='right'][data-state='closed'] { animation-name: panel-to-right; }
+  .panel[data-side='center'][data-state='open'] { animation: panel-fade-in 200ms ease both; }
+  .panel[data-side='center'][data-state='closed'] { animation: panel-fade-out 150ms ease both; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .panel[data-state='open'],
+  .panel[data-state='open'][data-side] { animation: panel-fade-in 200ms ease both; }
+  .panel[data-state='closed'],
+  .panel[data-state='closed'][data-side] { animation: panel-fade-out 150ms ease both; }
+}
+
+/* ---------- Flipping tiles ---------- */
+.flip-card {
+  transform-style: preserve-3d;
+  transition: transform 900ms cubic-bezier(0.3, 0.7, 0.2, 1);
+}
+
+.flip-face {
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+}
+
+/* ---------- Reel ---------- */
+.no-scrollbar { scrollbar-width: none; }
+.no-scrollbar::-webkit-scrollbar { display: none; }
