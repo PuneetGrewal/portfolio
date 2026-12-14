@@ -1,8 +1,15 @@
 import Link from 'next/link'
 import { BouncingPs } from '@/components/bouncing-ps'
+import { Navbar } from '@/components/nav'
+import Footer from '@/components/footer'
 
 export default function NotFound() {
+  // Kept at the root so every unmatched URL uses it, so it brings its own
+  // shell instead of borrowing the (site) layout.
   return (
+    <div className="max-w-xl mx-4 mt-8 lg:mx-auto">
+    <main className="flex-auto min-w-0 mt-6 flex flex-col px-2 md:px-0">
+    <Navbar />
     <section className="relative">
       <BouncingPs />
 
@@ -21,5 +28,8 @@ export default function NotFound() {
         Take me home →
       </Link>
     </section>
+    <Footer />
+    </main>
+    </div>
   )
 }

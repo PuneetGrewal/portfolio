@@ -2,7 +2,7 @@ import Link from 'next/link'
 import { ThemeToggle } from '@/components/theme-toggle'
 
 const navItems = {
-  '/': {
+  '/home': {
     name: 'home',
   },
   '/projects': {
@@ -31,6 +31,12 @@ export function Navbar() {
           id="nav"
         >
           <div className="flex flex-row flex-wrap space-x-0 md:pr-10">
+            <Link
+              href="/"
+              className="font-semibold transition-all hover:text-neutral-800 dark:hover:text-neutral-200 flex align-middle relative px-2.5 py-2.5 my-0.5 sm:px-2 sm:py-1 sm:m-1"
+            >
+              Puneet Grewal
+            </Link>
             {Object.entries(navItems).map(([path, { name }]) => {
               return (
                 <Link
