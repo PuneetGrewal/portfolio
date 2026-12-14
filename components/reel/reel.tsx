@@ -59,7 +59,7 @@ export function ReelView({ items, type }: { items: ReelItem[]; type: string | nu
     <section>
       <div className="mb-6 flex flex-wrap items-end justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-semibold tracking-tighter">Off the clock</h1>
+          <h1 className="text-2xl font-semibold tracking-tighter">Hobbies</h1>
           <nav aria-label="Filter" className="mt-4 flex flex-wrap gap-2">
             {filters.map((filter) => {
               const current = filter.type === active.type

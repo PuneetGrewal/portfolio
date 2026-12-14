@@ -1,6 +1,6 @@
 /**
  * Photos, peaks and tennis clips, shared by /hobbies, the landing page's
- * "off the clock" panel and the tiles on /home.
+ * hobbies panel.
  */
 
 export type Photo = {

@@ -7,6 +7,8 @@ import {
   CardFooter,
 } from "@/components/ui/card";
 import Link from "next/link";
+import { SiteCard } from "@/components/site-card";
+import { sites } from "@/lib/sites";
 import {
   GitHubLogoIcon,
   CalendarIcon,
@@ -16,7 +18,7 @@ import { Badge } from "@/components/ui/badge";
 
 export const metadata = {
   title: "Projects",
-  description: "Look at some of my projects.",
+  description: "Sites I've built that are running in production, plus my other projects.",
 };
 
 export default function Projects() {
@@ -71,8 +73,22 @@ export default function Projects() {
 
   return (
     <section>
-      <h1 className="sr-only">Projects</h1>
-      <h2 className="font-semibold text-2xl mb-8 tracking-tighter">Personal</h2>
+      <h1 className="font-semibold text-2xl mb-8 tracking-tighter">Projects</h1>
+
+      <h2 id="live" className="font-semibold text-xl mb-3 tracking-tighter">Live sites</h2>
+      <p className="mb-12 text-neutral-600 dark:text-neutral-400">
+        {`Sites I've built that are running in production, plus one about to launch.`}
+      </p>
+
+      {/* Pulled wider than the text column so the screenshots read at a
+          useful size; the viewport-relative width keeps it centred. */}
+      <div className="relative left-1/2 mb-20 flex w-[92vw] max-w-3xl -translate-x-1/2 flex-col gap-20">
+        {sites.map((site, index) => (
+          <SiteCard key={site.slug} site={site} index={index} />
+        ))}
+      </div>
+
+      <h2 className="font-semibold text-xl mb-8 tracking-tighter">Personal</h2>
       <div className="grid grid-cols-1 md:grid-cols-2 gap-6 mb-8">
         {personalProjects.map((project) => (
           <Card key={project.id} className="flex flex-col shadow-md">
@@ -123,7 +139,7 @@ export default function Projects() {
         ))}
       </div>
 
-      <h2 className="font-semibold text-2xl mb-8 tracking-tighter">
+      <h2 className="font-semibold text-xl mb-8 tracking-tighter">
         Coursework
       </h2>
       <div className="grid grid-cols-1 md:grid-cols-2 gap-6 mb-8">

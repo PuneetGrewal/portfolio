@@ -1,8 +1,7 @@
 /** Who the site is about, in one place for the landing page and the tiles. */
 export const profile = {
   name: 'Puneet Grewal',
-  // TODO(Puneet): exact title at Math4Me.
-  role: 'Software developer',
+  role: 'Software Developer & Operations Lead',
   employer: 'Math4Me',
   location: 'Victoria, BC',
   timeZone: 'America/Vancouver',

@@ -30,7 +30,7 @@ export default function Notes() {
               </h2>
             )}
 
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-6 mb-8">
+            <div className="mb-10 grid grid-cols-3 gap-x-5 gap-y-6 sm:grid-cols-4">
               {group.notes.map((note) => (
                 <NoteItem key={note.slug} note={note} />
               ))}

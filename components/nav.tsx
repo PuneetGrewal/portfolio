@@ -2,14 +2,8 @@ import Link from 'next/link'
 import { ThemeToggle } from '@/components/theme-toggle'
 
 const navItems = {
-  '/home': {
-    name: 'home',
-  },
   '/projects': {
     name: 'projects',
-  },
-  '/live': {
-    name: 'live',
   },
   '/resume': {
     name: 'resume',

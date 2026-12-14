@@ -1,7 +1,13 @@
 /**
- * The live sites, shared by /live, the landing page's work panel and the
- * Live sites tile on /home.
+ * The live sites, shared by /projects and the landing page's work panel.
  */
+export type Stat = {
+  value: number;
+  /** Shown after the number, like "+". */
+  suffix?: string;
+  label: string;
+};
+
 export type Site = {
   slug: string;
   name: string;
@@ -10,6 +16,8 @@ export type Site = {
   /** Shown in the browser frame's address bar. */
   host: string;
   status: "live" | "preview";
+  /** Numbers Puneet gave for the site. Shown with a count-up. */
+  stats?: Stat[];
   description: string;
   tags: string[];
   icon: string;
@@ -25,6 +33,10 @@ export const sites: Site[] = [
     url: "https://theracketlab.ca",
     host: "theracketlab.ca",
     status: "live",
+    stats: [
+      { value: 350, label: "page views a month" },
+      { value: 100, suffix: "+", label: "orders" },
+    ],
     description:
       "Marketing and ordering site for a racket-stringing service in Victoria, BC. Customers choose a string from live stock, book a doorstep pickup, and have the racket back within 24 hours. Includes a string-recommendation wizard, service-area lookup, and an admin dashboard behind Supabase auth.",
     tags: ["Next.js", "TypeScript", "Tailwind CSS", "Supabase", "Zod", "Vercel"],
@@ -38,6 +50,10 @@ export const sites: Site[] = [
     url: "https://math4mevic.com",
     host: "math4mevic.com",
     status: "live",
+    stats: [
+      { value: 500, suffix: "+", label: "page views a month" },
+      { value: 50, suffix: "+", label: "active customers" },
+    ],
     description:
       "Website for a tutoring centre in Victoria, BC, teaching math, English, science and social studies from grade 1 to 12. Drawn as a chalkboard that flips to a whiteboard, with a price board that shows each grade's prices and subjects, and a free-assessment booking form that emails the centre through a server action. Prices, mentors and hours live in typed content files that are checked at build time, with no database.",
     tags: ["Next.js", "TypeScript", "CSS Modules", "Resend", "Vitest", "Vercel"],

@@ -1,11 +1,8 @@
 import type { CSSProperties } from "react";
 import { ArrowUpRight } from "lucide-react";
-import { sites, type Site } from "@/lib/sites";
 
-export const metadata = {
-  title: "Live",
-  description: "Sites I have built that are running in production.",
-};
+import { Counter } from "@/components/counter";
+import type { Site } from "@/lib/sites";
 
 const VIEWPORT = 900;
 // Pan at a steady pace whatever the page length, and never faster than 2s.
@@ -33,7 +30,7 @@ function Status({ status }: { status: Site["status"] }) {
   );
 }
 
-function SiteCard({ site, index }: { site: Site; index: number }) {
+export function SiteCard({ site, index }: { site: Site; index: number }) {
   return (
     <article
       className="site-card group relative"
@@ -108,6 +105,27 @@ function SiteCard({ site, index }: { site: Site; index: number }) {
         />
       </div>
 
+      {site.stats && (
+        <dl className="mt-5 grid grid-cols-2 gap-4 border-y border-neutral-200 py-4 dark:border-neutral-800">
+          {site.stats.map((stat, i) => (
+            <div key={stat.label}>
+              <dt className="sr-only">{stat.label}</dt>
+              <dd>
+                <Counter
+                  value={stat.value}
+                  suffix={stat.suffix}
+                  delayMs={i * 150}
+                  className="text-3xl font-semibold tracking-tight"
+                />
+                <span aria-hidden="true" className="mt-1 block text-xs text-neutral-500">
+                  {stat.label}
+                </span>
+              </dd>
+            </div>
+          ))}
+        </dl>
+      )}
+
       <p className="mt-4 text-sm leading-relaxed text-neutral-600 dark:text-neutral-400">
         {site.description}
       </p>
@@ -126,22 +144,3 @@ function SiteCard({ site, index }: { site: Site; index: number }) {
   );
 }
 
-export default function Live() {
-  return (
-    <section>
-      <h1 className="font-semibold text-2xl mb-8 tracking-tighter">Live Sites</h1>
-
-      <p className="mb-12 text-neutral-600 dark:text-neutral-400">
-        {`Sites I've built that are running in production, plus one about to launch.`}
-      </p>
-
-      {/* Pulled wider than the text column so the screenshots read at a
-          useful size; the viewport-relative width keeps it centred. */}
-      <div className="relative left-1/2 mb-8 flex w-[92vw] max-w-3xl -translate-x-1/2 flex-col gap-20">
-        {sites.map((site, index) => (
-          <SiteCard key={site.slug} site={site} index={index} />
-        ))}
-      </div>
-    </section>
-  );
-}

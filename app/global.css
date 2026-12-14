@@ -289,17 +289,68 @@ table {
   .panel[data-state='closed'][data-side] { animation: panel-fade-out 150ms ease both; }
 }
 
-/* ---------- Flipping tiles ---------- */
-.flip-card {
-  transform-style: preserve-3d;
-  transition: transform 900ms cubic-bezier(0.3, 0.7, 0.2, 1);
-}
+/* ---------- Landing quadrants (desktop) ---------- */
+/* The panel is a circle centred on its corner that grows until it covers all
+   but the opposite corner. --ox, --oy and --r are set inline. */
+@keyframes quad-in { from { clip-path: circle(0px at var(--ox) var(--oy)); } }
+@keyframes quad-out { to { clip-path: circle(0px at var(--ox) var(--oy)); } }
+@keyframes quad-content-in { from { opacity: 0; transform: translateY(6px); } }
 
-.flip-face {
-  backface-visibility: hidden;
-  -webkit-backface-visibility: hidden;
+.quad[data-state='open'] { animation: quad-in 620ms cubic-bezier(0.3, 0.7, 0.2, 1) both; }
+.quad[data-state='closed'] { animation: quad-out 340ms cubic-bezier(0.4, 0, 1, 1) both; }
+.quad[data-state='open'] .quad-inner { animation: quad-content-in 360ms ease 200ms both; }
+
+@media (prefers-reduced-motion: reduce) {
+  .quad[data-state='open'] { animation: panel-fade-in 200ms ease both; }
+  .quad[data-state='closed'] { animation: panel-fade-out 150ms ease both; }
+  .quad[data-state='open'] .quad-inner { animation: none; }
 }
 
 /* ---------- Reel ---------- */
 .no-scrollbar { scrollbar-width: none; }
 .no-scrollbar::-webkit-scrollbar { display: none; }
+
+/* ---------- Notes as app icons ---------- */
+.note-app {
+  container-type: inline-size;
+  padding-top: 100%;
+}
+
+.note-app-icon {
+  width: 100cqw;
+  height: 100cqw;
+  transition:
+    width 360ms cubic-bezier(0.3, 0.7, 0.2, 1),
+    height 360ms cubic-bezier(0.3, 0.7, 0.2, 1),
+    border-radius 360ms ease,
+    box-shadow 360ms ease;
+}
+
+.note-app-details {
+  opacity: 0;
+  transition: opacity 200ms ease;
+}
+
+/* A desktop pointer grows the icon into page one. Touch screens go straight
+   to the full preview on tap. */
+@media (hover: hover) and (pointer: fine) and (min-width: 640px) {
+  .note-app-icon:hover,
+  .note-app-icon:focus-visible {
+    z-index: 30;
+    width: 200cqw;
+    height: calc(200cqw * 905 / 640);
+    border-radius: 14px;
+    box-shadow: 0 24px 60px -12px rgb(0 0 0 / 0.35);
+    transition-delay: 120ms;
+  }
+
+  .note-app-icon:hover .note-app-details,
+  .note-app-icon:focus-visible .note-app-details {
+    opacity: 1;
+    transition-delay: 300ms;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .note-app-icon { transition: none; }
+}

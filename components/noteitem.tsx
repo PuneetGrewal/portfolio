@@ -2,12 +2,9 @@
 
 import { useEffect, useState } from 'react'
 import { AnimatePresence, motion } from 'motion/react'
-import { Download, Expand, FileText, X } from 'lucide-react'
+import { Download, FileText, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import type { Note } from '@/lib/notes'
-
-const actionButton =
-  'h-11 min-w-11 sm:h-8 sm:min-w-0 hover:bg-neutral-900 hover:text-white dark:hover:bg-white dark:hover:text-black transition-colors duration-200'
 
 // One spring for the card-to-lightbox morph and back, so opening and closing
 // feel like the same gesture.
@@ -49,17 +46,17 @@ export function NoteItem({ note }: { note: Note }) {
 
   return (
     <>
-      <div className="flex flex-col">
-        {note.thumb ? (
-          <motion.button
-            type="button"
-            onClick={open}
-            aria-label={`Preview ${note.title}`}
-            className="group relative block w-full overflow-hidden rounded-xl border border-neutral-200 bg-white dark:border-neutral-800"
-            whileHover={{ y: -4 }}
-            whileTap={{ scale: 0.985 }}
-            transition={morph}
-          >
+      {/* An app icon: the top of page one in a rounded square, the title
+          under it. On a desktop pointer the icon grows into the whole first
+          page; a click (or tap) opens every page. */}
+      <div className="note-app relative">
+        <button
+          type="button"
+          onClick={open}
+          aria-label={`Preview ${note.title}, ${details.join(', ')}`}
+          className="note-app-icon group absolute left-1/2 top-0 z-0 block -translate-x-1/2 overflow-hidden rounded-[22%] border border-neutral-200 bg-white shadow-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-neutral-900 dark:border-neutral-800 dark:focus-visible:outline-neutral-100"
+        >
+          {note.thumb ? (
             <motion.img
               layoutId={`note-page-${note.slug}`}
               src={note.thumb.src}
@@ -67,46 +64,21 @@ export function NoteItem({ note }: { note: Note }) {
               width={note.thumb.width}
               height={note.thumb.height}
               loading="lazy"
-              className="h-auto w-full"
+              className="size-full object-cover object-top"
             />
-
-            <div className="pointer-events-none absolute inset-0 flex items-center justify-center bg-black/0 opacity-0 transition-all duration-300 group-hover:bg-black/25 group-hover:opacity-100 group-focus-visible:bg-black/25 group-focus-visible:opacity-100">
-              <Expand className="h-7 w-7 text-white drop-shadow-lg" />
-            </div>
-          </motion.button>
-        ) : (
-          <div className="flex aspect-[1/1.414] w-full items-center justify-center rounded-xl border border-dashed border-neutral-300 dark:border-neutral-700">
-            <FileText className="h-8 w-8 text-neutral-500" />
-          </div>
-        )}
-
-        <div className="mt-3 flex items-start justify-between gap-3">
-          <div className="min-w-0">
-            <h3 className="font-medium tracking-tight text-balance">
-              {note.title}
-            </h3>
-            <p className="mt-0.5 text-sm text-neutral-600 dark:text-neutral-400">
-              {details.join(' · ')}
-            </p>
-            {note.description && (
-              <p className="mt-2 text-sm text-neutral-600 dark:text-neutral-400">
-                {note.description}
-              </p>
-            )}
-          </div>
-
-          <Button
-            variant="outline"
-            size="sm"
-            asChild
-            className={`${actionButton} shrink-0`}
-          >
-            <a href={note.file} download aria-label={`Download ${note.title}`}>
-              <Download />
-              <span className="hidden sm:inline">Download</span>
-            </a>
-          </Button>
-        </div>
+          ) : (
+            <span className="flex size-full items-center justify-center">
+              <FileText className="h-8 w-8 text-neutral-500" />
+            </span>
+          )}
+          <span className="note-app-details pointer-events-none absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/75 to-transparent p-3 pt-10 text-left text-white">
+            <span className="block text-sm font-medium leading-snug">{note.title}</span>
+            <span className="block text-xs text-white/80">{details.join(' · ')}</span>
+          </span>
+        </button>
+        <p className="mt-2 line-clamp-2 text-center text-xs leading-snug text-neutral-700 dark:text-neutral-300">
+          {note.title}
+        </p>
       </div>
 
       <AnimatePresence>
