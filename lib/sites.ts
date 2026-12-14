@@ -16,7 +16,7 @@ export type Site = {
   /** Shown in the browser frame's address bar. */
   host: string;
   status: "live" | "preview";
-  /** Numbers Puneet gave for the site. Shown with a count-up. */
+  /** Numbers from Puneet's resume. Shown with a count-up. */
   stats?: Stat[];
   description: string;
   tags: string[];
@@ -34,8 +34,8 @@ export const sites: Site[] = [
     host: "theracketlab.ca",
     status: "live",
     stats: [
-      { value: 350, label: "page views a month" },
-      { value: 100, suffix: "+", label: "orders" },
+      { value: 1000, suffix: "+", label: "visitors a month" },
+      { value: 75, suffix: "+", label: "orders" },
     ],
     description:
       "Marketing and ordering site for a racket-stringing service in Victoria, BC. Customers choose a string from live stock, book a doorstep pickup, and have the racket back within 24 hours. Includes a string-recommendation wizard, service-area lookup, and an admin dashboard behind Supabase auth.",
@@ -51,7 +51,7 @@ export const sites: Site[] = [
     host: "math4mevic.com",
     status: "live",
     stats: [
-      { value: 500, suffix: "+", label: "page views a month" },
+      { value: 500, suffix: "+", label: "page views a week" },
       { value: 50, suffix: "+", label: "active customers" },
     ],
     description:
