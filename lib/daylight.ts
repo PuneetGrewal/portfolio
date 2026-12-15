@@ -1,5 +1,5 @@
 /**
- * Sunrise and sunset in Victoria, BC, on the local clock, for the middle of
+ * Sunrise and sunset in Victoria and Vancouver, BC (within minutes of each other), on the local clock, for the middle of
  * each month (January first). Close enough, to within about 20 minutes, to
  * pick the sky and the light or dark theme without a network call.
  */
@@ -72,7 +72,7 @@ export function daylight(clock: Clock) {
 /**
  * Runs in <head> before the page paints. Unless the visitor picked a theme
  * with the toggle during this visit, it sets light from just before sunrise
- * until sunset in Victoria, and dark otherwise. next-themes reads it next.
+ * until sunset in Vancouver, and dark otherwise. next-themes reads it next.
  */
 export function themeScript(timeZone: string) {
   return `(function(){try{if(sessionStorage.getItem('theme-picked'))return;var T=${JSON.stringify(SUN)};var p=new Intl.DateTimeFormat('en-CA',{timeZone:${JSON.stringify(timeZone)},month:'numeric',day:'numeric',hour:'numeric',minute:'numeric',hourCycle:'h23'}).formatToParts(new Date());var g=function(k){for(var j=0;j<p.length;j++){if(p[j].type===k)return +p[j].value}return 0};var t=g('hour')+g('minute')/60,f=g('month')-1+(g('day')-15)/30,i=Math.floor(f),w=f-i,a=T[(i+12)%12],b=T[(i+13)%12],r=a[0]+(b[0]-a[0])*w,s=a[1]+(b[1]-a[1])*w;localStorage.setItem('theme',t>=r-${LIGHT_BEFORE_SUNRISE}&&t<s?'light':'dark')}catch(e){}})()`

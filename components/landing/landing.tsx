@@ -65,7 +65,11 @@ const tickBorder = {
 
 /** For panels opened by tap, click or keyboard: room left at the opposite corner for the X. */
 const X_ROOM = 190
-const X_ROOM_PHONE = 140
+const X_ROOM_PHONE = 230
+/** How far the X sits in from the opposite corner, along the diagonal, at least. Clears that corner's label. */
+const X_INSET = 180
+const X_INSET_PHONE = 165
+const X_SIZE = 88
 const MODAL_MARGIN_PHONE = 28
 
 /*
@@ -367,9 +371,7 @@ export function Landing(props: LandingProps) {
 
       <div className="relative z-[1] text-center">
         <h1 className="font-semibold">{profile.name}</h1>
-        <p>
-          {profile.role} at {profile.employer}
-        </p>
+        <p>{profile.role}</p>
         <p className="text-muted-foreground">
           {profile.location}
           <Clock timeZone={profile.timeZone} />
@@ -535,7 +537,7 @@ function Panel({
   const ox = corner.x === 'left' ? '0%' : '100%'
   const oy = corner.y === 'top' ? '0%' : '100%'
   const [inner, setInner] = useState<HTMLDivElement | null>(null)
-  const [size, setSize] = useState({ radius: 0, maxHeight: 0 })
+  const [size, setSize] = useState({ radius: 0, maxHeight: 0, xLeft: 0, xTop: 0 })
 
   useLayoutEffect(() => {
     if (!inner) return
@@ -548,8 +550,21 @@ function Panel({
       // The tallest the text can be and still sit inside the circle.
       const maxHeight = Math.floor(Math.sqrt(Math.max(0, (cap - margin) ** 2 - box.width ** 2)))
       const radius = Math.min(Math.hypot(box.width, Math.min(box.height, maxHeight)) + margin, cap)
+      // The X sits in the open space, on the diagonal from the opposite
+      // corner, halfway to the circle's edge and clear of that corner's label.
+      const w = window.innerWidth
+      const h = window.innerHeight
+      const fromX = corner.x === 'left' ? w : 0
+      const fromY = corner.y === 'top' ? h : 0
+      const toX = corner.x === 'left' ? 0 : w
+      const toY = corner.y === 'top' ? 0 : h
+      const d = Math.max(phone ? X_INSET_PHONE : X_INSET, (diagonal - radius) / 2)
+      const xLeft = Math.round(fromX + ((toX - fromX) / diagonal) * d - X_SIZE / 2)
+      const xTop = Math.round(fromY + ((toY - fromY) / diagonal) * d - X_SIZE / 2)
       setSize((was) =>
-        Math.abs(was.radius - radius) < 1 && was.maxHeight === maxHeight ? was : { radius, maxHeight },
+        Math.abs(was.radius - radius) < 1 && was.maxHeight === maxHeight && was.xLeft === xLeft && was.xTop === xTop
+          ? was
+          : { radius, maxHeight, xLeft, xTop },
       )
     }
     measure()
@@ -560,7 +575,7 @@ function Panel({
       observer.disconnect()
       window.removeEventListener('resize', measure)
     }
-  }, [inner, phone])
+  }, [inner, phone, corner.x, corner.y])
 
   return (
     <DialogPrimitive.Root open={open} onOpenChange={(isOpen) => !isOpen && onClose()}>
@@ -575,13 +590,10 @@ function Panel({
           }}
         >
           <DialogPrimitive.Close
-            className={cn(
-              'quad-x absolute z-10 m-2 flex size-16 items-center justify-center rounded-full text-foreground transition-opacity hover:opacity-70 focus-visible:outline-2 focus-visible:outline-foreground sm:m-4',
-              corner.x === 'left' ? 'right-0' : 'left-0',
-              corner.y === 'top' ? 'bottom-0 mb-[max(0.5rem,env(safe-area-inset-bottom))]' : 'top-0',
-            )}
+            className="quad-x absolute z-10 flex items-center justify-center rounded-full text-foreground transition-opacity hover:opacity-70 focus-visible:outline-2 focus-visible:outline-foreground"
+            style={{ left: size.xLeft, top: size.xTop, width: X_SIZE, height: X_SIZE, visibility: size.radius ? 'visible' : 'hidden' }}
           >
-            <X className="size-10" strokeWidth={1.25} aria-hidden="true" />
+            <X className="size-16" strokeWidth={1} aria-hidden="true" />
             <span className="sr-only">Close</span>
           </DialogPrimitive.Close>
           <div

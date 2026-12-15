@@ -1,12 +1,12 @@
 /** Who the site is about, in one place for the landing page and the tiles. */
 export const profile = {
   name: 'Puneet Grewal',
-  role: 'Software Developer & Operations Lead',
+  role: 'Software Developer',
   employer: 'Math4Me',
-  location: 'Victoria, BC',
+  location: 'Vancouver, BC',
   timeZone: 'America/Vancouver',
-  // For the live weather on the landing page. Victoria, to match location.
-  coords: { latitude: 48.4284, longitude: -123.3656 },
+  // For the live weather on the landing page, to match location.
+  coords: { latitude: 49.2827, longitude: -123.1207 },
   links: {
     github: 'https://github.com/PuneetGrewal',
     resume: '/resume/Puneet_Grewal_Resume.pdf',

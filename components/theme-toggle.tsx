@@ -26,7 +26,7 @@ export function ThemeToggle() {
       type="button"
       onClick={() => {
         // Keeps the theme the visitor picked for the rest of this visit,
-        // instead of the one the time in Victoria sets on load.
+        // instead of the one the time in Vancouver sets on load.
         try {
           sessionStorage.setItem('theme-picked', '1')
         } catch {}

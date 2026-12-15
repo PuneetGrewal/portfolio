@@ -75,7 +75,7 @@ function useDark() {
 }
 
 /**
- * The sky behind the landing page. The time in Victoria sets the light: a
+ * The sky behind the landing page. The time in Vancouver sets the light: a
  * warm glow rising at dawn, a soft sun in the day, a pink glow at dusk and
  * darkness with stars at night. The weather adds clouds, rain or snow.
  */
