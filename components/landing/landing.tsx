@@ -63,8 +63,10 @@ const tickBorder = {
   'right-bottom': 'border-b border-r',
 } as const
 
-/** How much of the diagonal the quarter circle covers when opened by keyboard on desktop. */
-const REACH = 0.84
+/** For panels opened by tap, click or keyboard: room left at the opposite corner for the X. */
+const X_ROOM = 190
+const X_ROOM_PHONE = 140
+const MODAL_MARGIN_PHONE = 28
 
 /*
  * Hover on desktop works like a magnet. "Reach" is how far the mouse is along
@@ -127,22 +129,10 @@ function useDesktop() {
   return desktop
 }
 
-function useDiagonal() {
-  const [diagonal, setDiagonal] = useState(0)
-  useEffect(() => {
-    const update = () => setDiagonal(Math.hypot(window.innerWidth, window.innerHeight))
-    update()
-    window.addEventListener('resize', update)
-    return () => window.removeEventListener('resize', update)
-  }, [])
-  return diagonal
-}
-
 export function Landing(props: LandingProps) {
   const { profile } = props
   const desktop = useDesktop()
   const reduce = useReducedMotion()
-  const diagonal = useDiagonal()
   const [open, setOpen] = useState<Corner | null>(null)
   const live = useLiveWeather()
   const [pick, setPick] = useWeatherPick()
@@ -457,7 +447,6 @@ export function Landing(props: LandingProps) {
           corner={corner}
           open={open === corner.id}
           phone={!desktop}
-          radius={desktop ? diagonal * REACH : diagonal}
           onClose={() => setOpen((was) => (was === corner.id ? null : was))}
         >
           <PanelBody corner={corner.id} {...props} />
@@ -526,26 +515,52 @@ function HoverPanel({
 
 /**
  * Click, tap or keyboard. The same quarter circle grows from the corner as a
- * proper dialog. On a phone it fills the screen, so the text has room.
+ * proper dialog and stops just past its text. The space it leaves at the
+ * opposite corner holds a big X, and a tap anywhere there closes it too.
  */
 function Panel({
   corner,
   open,
   phone,
-  radius,
   onClose,
   children,
 }: {
   corner: (typeof corners)[number]
   open: boolean
   phone: boolean
-  radius: number
   onClose: () => void
   children: ReactNode
 }) {
   const title = corner.label.charAt(0).toUpperCase() + corner.label.slice(1)
   const ox = corner.x === 'left' ? '0%' : '100%'
   const oy = corner.y === 'top' ? '0%' : '100%'
+  const [inner, setInner] = useState<HTMLDivElement | null>(null)
+  const [size, setSize] = useState({ radius: 0, maxHeight: 0 })
+
+  useLayoutEffect(() => {
+    if (!inner) return
+    const measure = () => {
+      const diagonal = Math.hypot(window.innerWidth, window.innerHeight)
+      const margin = phone ? MODAL_MARGIN_PHONE : HUG_MARGIN
+      // Leave room at the opposite corner for the X.
+      const cap = diagonal - (phone ? X_ROOM_PHONE : X_ROOM)
+      const box = inner.getBoundingClientRect()
+      // The tallest the text can be and still sit inside the circle.
+      const maxHeight = Math.floor(Math.sqrt(Math.max(0, (cap - margin) ** 2 - box.width ** 2)))
+      const radius = Math.min(Math.hypot(box.width, Math.min(box.height, maxHeight)) + margin, cap)
+      setSize((was) =>
+        Math.abs(was.radius - radius) < 1 && was.maxHeight === maxHeight ? was : { radius, maxHeight },
+      )
+    }
+    measure()
+    const observer = new ResizeObserver(measure)
+    observer.observe(inner)
+    window.addEventListener('resize', measure)
+    return () => {
+      observer.disconnect()
+      window.removeEventListener('resize', measure)
+    }
+  }, [inner, phone])
 
   return (
     <DialogPrimitive.Root open={open} onOpenChange={(isOpen) => !isOpen && onClose()}>
@@ -553,37 +568,47 @@ function Panel({
         <DialogPrimitive.Content
           id={`panel-${corner.id}`}
           aria-describedby={undefined}
-          style={{ '--ox': ox, '--oy': oy, clipPath: `circle(${radius}px at ${ox} ${oy})` } as CSSProperties}
-          className="quad fixed inset-0 z-50 bg-foreground text-background focus:outline-none"
+          className="quad-root fixed inset-0 z-50 focus:outline-none"
+          // The open space around the circle closes the panel.
+          onPointerDown={(event) => {
+            if (event.target === event.currentTarget) onClose()
+          }}
         >
-          <div
+          <DialogPrimitive.Close
             className={cn(
-              'quad-inner absolute',
-              phone
-                ? 'inset-0 overflow-y-auto overscroll-contain'
-                : cn(
-                    'flex max-h-[calc(100dvh-5rem)] w-[min(600px,48vw)] flex-col overflow-y-auto p-10 lg:p-12',
-                    corner.x === 'left' ? 'left-0' : 'right-0',
-                    corner.y === 'top' ? 'top-0' : 'bottom-0',
-                  ),
+              'quad-x absolute z-10 m-2 flex size-16 items-center justify-center rounded-full text-foreground transition-opacity hover:opacity-70 focus-visible:outline-2 focus-visible:outline-foreground sm:m-4',
+              corner.x === 'left' ? 'right-0' : 'left-0',
+              corner.y === 'top' ? 'bottom-0 mb-[max(0.5rem,env(safe-area-inset-bottom))]' : 'top-0',
             )}
           >
+            <X className="size-10" strokeWidth={1.25} aria-hidden="true" />
+            <span className="sr-only">Close</span>
+          </DialogPrimitive.Close>
+          <div
+            className="quad absolute inset-0 bg-foreground text-background"
+            style={
+              {
+                '--ox': ox,
+                '--oy': oy,
+                clipPath: `circle(${size.radius}px at ${ox} ${oy})`,
+              } as CSSProperties
+            }
+          >
             <div
+              ref={setInner}
               className={cn(
-                phone && 'flex min-h-full flex-col px-6 pb-[max(1.5rem,env(safe-area-inset-bottom))] pt-6',
-                phone && corner.y === 'bottom' && 'justify-end',
+                'quad-inner absolute flex flex-col overflow-y-auto overscroll-contain',
+                phone ? 'w-full p-6' : 'w-[min(600px,48vw)] p-10 lg:p-12',
+                phone && corner.y === 'bottom' && 'pb-[max(1.5rem,env(safe-area-inset-bottom))]',
+                corner.x === 'left' ? 'left-0' : 'right-0',
+                corner.y === 'top' ? 'top-0' : 'bottom-0',
               )}
+              style={size.maxHeight ? { maxHeight: size.maxHeight } : undefined}
             >
-              <div className="mb-5 flex items-start justify-between gap-4">
-                <DialogPrimitive.Title className="text-sm font-semibold uppercase tracking-[0.14em] text-background/70">
-                  {title}
-                </DialogPrimitive.Title>
-                <DialogPrimitive.Close className="-m-3 flex size-12 shrink-0 items-center justify-center rounded-full text-background/70 transition-colors hover:text-background focus-visible:outline-2 focus-visible:outline-background">
-                  <X className="size-5" aria-hidden="true" />
-                  <span className="sr-only">Close</span>
-                </DialogPrimitive.Close>
-              </div>
-              <div className="flex flex-col">{children}</div>
+              <DialogPrimitive.Title className="mb-5 text-sm font-semibold uppercase tracking-[0.14em] text-background/70">
+                {title}
+              </DialogPrimitive.Title>
+              {children}
             </div>
           </div>
         </DialogPrimitive.Content>
@@ -650,7 +675,7 @@ function PanelBody({ corner, profile, sites, clip, peak, photos }: LandingProps 
   if (corner === 'resume') {
     return (
       <>
-        <ul className="grid grid-cols-3 gap-4">
+        <ul className="grid grid-cols-3 items-start gap-4">
           {resume.highlights.map((item, i) => (
             <li key={item.label}>
               <Counter
@@ -697,15 +722,11 @@ function PanelBody({ corner, profile, sites, clip, peak, photos }: LandingProps 
       <>
         <div className="no-scrollbar -mx-6 flex gap-3 overflow-x-auto px-6 md:mx-0 md:grid md:grid-cols-2 md:overflow-visible md:px-0">
           <HobbyCard caption="Tennis" sub="Clips on the reel">
-            <video
-              src={`${clip.src}#t=0.1`}
-              muted
-              playsInline
-              preload="metadata"
-              aria-hidden="true"
-              tabIndex={-1}
-              className="absolute inset-0 size-full object-cover"
-            />
+            {/* A still, not the video: a playing video inside the growing
+                circle made the panel flicker while it opened. */}
+            {clip.poster ? (
+              <Image src={clip.poster} alt="" fill sizes="(min-width: 768px) 260px, 200px" className="object-cover" />
+            ) : null}
           </HobbyCard>
           <HobbyCard caption={peak.name} sub={`${formatAltitude(peak.altitudeM)} · highest so far`}>
             <Image src={peak.image} alt="" fill sizes="(min-width: 768px) 260px, 200px" className="object-cover" />

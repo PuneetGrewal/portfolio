@@ -5,6 +5,10 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { cn } from '@/lib/utils'
 
 const useIsoLayoutEffect = typeof window === 'undefined' ? useEffect : useLayoutEffect
+// Each digit sits in a window a little taller than the font, so no glyph
+// bleeds into the next one, and every character shares one line height so
+// the digits, commas and suffix sit on the same baseline.
+const LINE = 1.2
 const DIGITS = ['0', '1', '2', '3', '4', '5', '6', '7', '8', '9']
 
 /**
@@ -62,19 +66,24 @@ export function Counter({
         {text}
         {suffix}
       </span>
-      <span aria-hidden="true" className="inline-flex">
+      <span aria-hidden="true" className="inline-flex items-start">
         {chars.map((char, i) => {
-          if (!/\d/.test(char)) return <span key={i}>{char}</span>
+          if (!/\d/.test(char))
+            return (
+              <span key={i} className="block" style={{ height: `${LINE}em`, lineHeight: `${LINE}em` }}>
+                {char}
+              </span>
+            )
           const digit = Number(char)
           // Leading digits roll for longer, so the number settles left to right.
           const order = seen++
           const shown = phase === 'zero' ? 0 : digit
           return (
-            <span key={i} className="relative inline-block h-[1em] overflow-hidden leading-none">
+            <span key={i} className="relative block overflow-hidden" style={{ height: `${LINE}em` }}>
               <span
                 className="block"
                 style={{
-                  transform: `translateY(-${shown}em)`,
+                  transform: `translateY(-${shown * LINE}em)`,
                   transition:
                     phase === 'rolling'
                       ? `transform ${1100 + (digitCount - order) * 250}ms cubic-bezier(0.2, 0.8, 0.2, 1)`
@@ -82,7 +91,7 @@ export function Counter({
                 }}
               >
                 {DIGITS.map((d) => (
-                  <span key={d} className="block h-[1em] leading-none">
+                  <span key={d} className="block" style={{ height: `${LINE}em`, lineHeight: `${LINE}em` }}>
                     {d}
                   </span>
                 ))}
@@ -90,7 +99,11 @@ export function Counter({
             </span>
           )
         })}
-        {suffix && <span>{suffix}</span>}
+        {suffix && (
+          <span className="block" style={{ height: `${LINE}em`, lineHeight: `${LINE}em` }}>
+            {suffix}
+          </span>
+        )}
       </span>
     </span>
   )

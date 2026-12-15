@@ -10,8 +10,7 @@ export const profile = {
   links: {
     github: 'https://github.com/PuneetGrewal',
     resume: '/resume/Puneet_Grewal_Resume.pdf',
-    // TODO(Puneet): add LinkedIn to show it in the contact panel.
-    linkedin: null as string | null,
+    linkedin: 'https://www.linkedin.com/in/puneetgrewal' as string | null,
     email: 'Puneet@Math4MeVic.com' as string | null,
   },
 }

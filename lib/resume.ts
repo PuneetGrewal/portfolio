@@ -14,8 +14,8 @@ export const resume = {
   // months) plus Math4Me since July 2025 come to about 2 years 9 months as of
   // Dec 2026. Views: Math4Me's 500+ a week plus The Racket Lab's 1,000+ a month.
   highlights: [
-    { value: 2.5, suffix: '+', label: 'years of experience, co-ops included' },
-    { value: 2024, suffix: '', label: 'graduated from UVic in Computer Science', grouping: false },
-    { value: 15000, suffix: '+', label: 'page views across my live sites' },
+    { value: 2.5, suffix: '+', label: 'YOE' },
+    { value: 2024, suffix: '', label: 'UVIC CS', grouping: false },
+    { value: 15000, suffix: '+', label: 'total page views' },
   ] as { value: number; suffix: string; label: string; grouping?: boolean }[],
 }

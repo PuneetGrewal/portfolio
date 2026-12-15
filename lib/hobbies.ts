@@ -25,6 +25,8 @@ export type Clip = {
   src: string
   title: string
   seconds: number
+  /** A still from the clip, for places that show it without playing it. */
+  poster?: string
 }
 
 export const photos: Photo[] = [
@@ -42,7 +44,7 @@ export const mountains: Mountain[] = [
 ]
 
 export const clips: Clip[] = [
-  { src: '/videos/tennis1.mp4', title: 'Tennis Video 1', seconds: 19.5 },
+  { src: '/videos/tennis1.mp4', title: 'Tennis Video 1', seconds: 19.5, poster: '/videos/tennis1-poster.jpg' },
   { src: '/videos/tennis2.mp4', title: 'Tennis Video 2', seconds: 5.7 },
 ]
 
