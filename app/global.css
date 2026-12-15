@@ -307,16 +307,66 @@ table {
 }
 
 /* ---------- Landing sky ---------- */
-/* One soft tint at the top that fades out by two thirds of the way down. */
-.sky { background: linear-gradient(to bottom, var(--sky-top), var(--sky-mid) 35%, transparent 70%); }
-.sky[data-phase='dawn'] { --sky-top: rgb(251 200 170 / 0.55); --sky-mid: rgb(253 230 210 / 0.25); }
-.sky[data-phase='day'] { --sky-top: rgb(176 210 250 / 0.55); --sky-mid: rgb(214 232 252 / 0.25); }
-.sky[data-phase='dusk'] { --sky-top: rgb(236 170 196 / 0.5); --sky-mid: rgb(214 196 240 / 0.25); }
-.sky[data-phase='night'] { --sky-top: rgb(165 178 240 / 0.4); --sky-mid: rgb(200 206 245 / 0.18); }
-.dark .sky[data-phase='dawn'] { --sky-top: rgb(150 80 70 / 0.4); --sky-mid: rgb(90 50 60 / 0.18); }
-.dark .sky[data-phase='day'] { --sky-top: rgb(50 95 160 / 0.45); --sky-mid: rgb(35 60 100 / 0.2); }
-.dark .sky[data-phase='dusk'] { --sky-top: rgb(130 60 110 / 0.42); --sky-mid: rgb(70 45 95 / 0.2); }
-.dark .sky[data-phase='night'] { --sky-top: rgb(30 45 110 / 0.5); --sky-mid: rgb(20 28 70 / 0.22); }
+/* Layers the sky blends between. Each sits at the top and fades out. */
+.sky[data-sky='dawn'] {
+  background:
+    radial-gradient(60% 45% at 50% -8%, rgb(255 210 165 / 0.75), rgb(255 228 205 / 0.3) 55%, transparent 80%),
+    linear-gradient(to bottom, rgb(253 226 210 / 0.45), transparent 60%);
+}
+.sky[data-sky='day'] {
+  background:
+    radial-gradient(38% 30% at 50% -10%, rgb(255 246 222 / 0.9), transparent 70%),
+    linear-gradient(to bottom, rgb(186 214 248 / 0.45), rgb(214 232 252 / 0.2) 35%, transparent 65%);
+}
+.sky[data-sky='dusk'] {
+  background:
+    radial-gradient(60% 45% at 50% -8%, rgb(253 186 150 / 0.6), transparent 75%),
+    linear-gradient(to bottom, rgb(240 186 200 / 0.45), transparent 60%);
+}
+.sky[data-sky='overcast'] {
+  background: linear-gradient(to bottom, rgb(148 163 184 / 0.28), rgb(203 213 225 / 0.12) 40%, transparent 70%);
+}
+.sky[data-sky='dusk-dark'] {
+  background:
+    radial-gradient(70% 45% at 50% -10%, rgb(160 90 130 / 0.35), transparent 75%),
+    linear-gradient(to bottom, rgb(70 45 100 / 0.4), transparent 55%);
+}
+.sky[data-sky='overcast-dark'] {
+  background: linear-gradient(to bottom, rgb(71 85 105 / 0.25), transparent 60%);
+}
+
+/* Soft, blurred clouds that take a few minutes to cross the screen. */
+@keyframes cloud-drift {
+  from { transform: translateX(-45vw); }
+  to { transform: translateX(110vw); }
+}
+.sky-cloud {
+  position: absolute;
+  left: 0;
+  top: var(--top);
+  width: min(38vw, 520px);
+  height: 80px;
+  border-radius: 9999px;
+  background: rgb(148 163 184 / 0.22);
+  filter: blur(26px);
+  animation: cloud-drift var(--dur) linear var(--delay) infinite;
+}
+.sky-cloud::after {
+  content: '';
+  position: absolute;
+  left: 22%;
+  top: -40%;
+  width: 45%;
+  height: 100%;
+  border-radius: 9999px;
+  background: inherit;
+}
+.dark .sky-cloud { background: rgb(148 163 184 / 0.09); }
+@media (prefers-reduced-motion: reduce) {
+  .sky-cloud { animation: none; transform: translateX(8vw); }
+  .sky-cloud:nth-child(2) { transform: translateX(58vw); }
+  .sky-cloud:nth-child(3) { transform: translateX(30vw); }
+}
 
 /* ---------- Reel ---------- */
 .no-scrollbar { scrollbar-width: none; }

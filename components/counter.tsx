@@ -17,16 +17,19 @@ export function Counter({
   suffix = '',
   className,
   delayMs = 0,
+  grouping = true,
 }: {
   value: number
   suffix?: string
   className?: string
   delayMs?: number
+  /** False for years, so 2024 doesn't read 2,024. */
+  grouping?: boolean
 }) {
   const ref = useRef<HTMLSpanElement>(null)
   // 'final' on the server, 'zero' once hydrated and waiting, 'rolling' after.
   const [phase, setPhase] = useState<'final' | 'zero' | 'rolling'>('final')
-  const text = value.toLocaleString('en-CA')
+  const text = value.toLocaleString('en-CA', { useGrouping: grouping })
 
   useIsoLayoutEffect(() => {
     if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return

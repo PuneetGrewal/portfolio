@@ -24,7 +24,14 @@ export function ThemeToggle() {
   return (
     <button
       type="button"
-      onClick={() => setTheme(isDark ? 'light' : 'dark')}
+      onClick={() => {
+        // Keeps the theme the visitor picked for the rest of this visit,
+        // instead of the one the time in Victoria sets on load.
+        try {
+          sessionStorage.setItem('theme-picked', '1')
+        } catch {}
+        setTheme(isDark ? 'light' : 'dark')
+      }}
       aria-label={label}
       className="transition-all hover:text-neutral-800 dark:hover:text-neutral-200 flex items-center justify-center relative cursor-pointer h-11 w-11 my-0.5 sm:h-8 sm:w-8 sm:m-1"
     >

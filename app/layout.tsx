@@ -6,6 +6,8 @@ import { Analytics } from '@vercel/analytics/react'
 import { SpeedInsights } from '@vercel/speed-insights/next'
 import { ThemeProvider } from '@/components/theme-provider'
 import { baseUrl } from './sitemap'
+import { profile } from '@/lib/profile'
+import { themeScript } from '@/lib/daylight'
 
 export const metadata: Metadata = {
   metadataBase: new URL(baseUrl),
@@ -55,6 +57,10 @@ export default function RootLayout({
         GeistMono.variable
       )}
     >
+      <head>
+        {/* Must run before next-themes' own script, which is in <body>. */}
+        <script dangerouslySetInnerHTML={{ __html: themeScript(profile.timeZone) }} />
+      </head>
       <body className="antialiased">
         <ThemeProvider
           attribute="class"

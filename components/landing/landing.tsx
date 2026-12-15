@@ -17,7 +17,7 @@ import { X } from 'lucide-react'
 import { Counter } from '@/components/counter'
 import { Clock } from '@/components/landing/clock'
 import { SiteMenu } from '@/components/landing/site-menu'
-import { Sky } from '@/components/landing/sky'
+import { Sky, WeatherPicker, sceneFromPick, useLiveWeather, useWeatherPick } from '@/components/landing/sky'
 import { ThemeToggle } from '@/components/theme-toggle'
 import { cn } from '@/lib/utils'
 import type { Site } from '@/lib/sites'
@@ -54,6 +54,7 @@ const corners: { id: Corner; label: string; x: 'left' | 'right'; y: 'top' | 'bot
   { id: 'hobbies', label: 'hobbies', x: 'left', y: 'bottom' },
   { id: 'contact', label: 'contact', x: 'right', y: 'bottom' },
 ]
+const cornerIds = corners.map((c) => c.id)
 
 const tickBorder = {
   'left-top': 'border-l border-t',
@@ -62,45 +63,49 @@ const tickBorder = {
   'right-bottom': 'border-b border-r',
 } as const
 
-/** How much of the diagonal the quarter circle covers when opened by click or keyboard. */
+/** How much of the diagonal the quarter circle covers when opened by keyboard on desktop. */
 const REACH = 0.84
 
 /*
- * Hover on desktop, all in px and ms. Tune these to taste.
+ * Hover on desktop works like a magnet. "Reach" is how far the mouse is along
+ * the line from the centre of the screen (0) to a corner (1), so the left edge
+ * halfway down is 0.5 for both left corners.
  *
- * As the mouse comes within PEEK_RANGE of a corner, that corner's circle
- * creeps out, up to PEEK_MAX when the mouse reaches the label. Over the label
- * it opens to just past its text (HUG_MARGIN beyond the text block). Once the
- * mouse is CLOSE_NEAR away from the text it starts to shrink, and past
- * CLOSE_FAR it closes.
+ * - Past PEEK_START a corner starts to creep out, and grows to PEEK_MAX by
+ *   PEEK_FULL. Moving back toward the centre pulls it in again.
+ * - Over a corner's label it opens to just past its text (HUG_MARGIN).
+ * - An open panel holds while the mouse is on its text or past HOLD, recedes
+ *   as the mouse comes back toward the centre, and closes at RELEASE.
+ *
+ * The circle follows its target smoothly every frame. TAU_* are how quickly
+ * (in ms) it closes about two thirds of the gap: bigger is slower.
  */
-const PEEK_MAX = 150
-const PEEK_RANGE_MIN = 220
-const PEEK_RANGE_MAX = 340
+const PEEK_START = 0.5
+const PEEK_FULL = 0.92
+const PEEK_MAX = 170
 const HUG_MARGIN = 112
-const CLOSE_NEAR = 32
-const CLOSE_FAR = 160
-const PULL_SHRINK = 0.28
+const HOLD = 0.6
+const RELEASE = 0.42
+const RECEDE = 0.45
+const TEXT_SLOP = 16
 const BUTTON_SLOP = 8
-const OPEN_MS = 1000
-const PEEK_MS = 260
-const PULL_MS = 320
-const CLOSE_MS = 650
+const TAU_PEEK = 140
+const TAU_OPEN = 280
+const TAU_RECEDE = 160
+const TAU_CLOSE = 130
 
 const panelLink =
   'inline-flex min-h-11 items-center gap-1 font-medium underline decoration-background/40 underline-offset-4 transition-colors hover:decoration-background'
 
-type HoverMode = 'idle' | 'peek' | 'open' | 'closing'
-type Hover = { corner: Corner | null; mode: HoverMode; peekR: number; pull: number; fullR: number }
-const resting: Hover = { corner: null, mode: 'idle', peekR: 0, pull: 0, fullR: 0 }
-
 const clamp = (n: number, min: number, max: number) => Math.min(max, Math.max(min, n))
 
-function cornerPoint(corner: (typeof corners)[number]) {
-  return {
-    x: corner.x === 'left' ? 0 : window.innerWidth,
-    y: corner.y === 'top' ? 0 : window.innerHeight,
-  }
+/** How far the point is from the centre toward the corner: 0 at the centre, 1 at the corner. */
+function reach(corner: (typeof corners)[number], x: number, y: number) {
+  const hw = window.innerWidth / 2
+  const hh = window.innerHeight / 2
+  const u = ((x - hw) / hw) * (corner.x === 'left' ? -1 : 1)
+  const v = ((y - hh) / hh) * (corner.y === 'top' ? -1 : 1)
+  return (u + v) / 2
 }
 
 function distanceToRect(x: number, y: number, rect: DOMRect) {
@@ -109,7 +114,7 @@ function distanceToRect(x: number, y: number, rect: DOMRect) {
   return Math.hypot(dx, dy)
 }
 
-/** Desktop pointer and room for the quarter circles. Touch screens get bottom sheets. */
+/** Desktop pointer and room for hovering. Touch screens tap instead. */
 function useDesktop() {
   const [desktop, setDesktop] = useState(false)
   useEffect(() => {
@@ -122,142 +127,204 @@ function useDesktop() {
   return desktop
 }
 
-function useRadius() {
-  const [radius, setRadius] = useState(0)
+function useDiagonal() {
+  const [diagonal, setDiagonal] = useState(0)
   useEffect(() => {
-    const update = () => setRadius(Math.hypot(window.innerWidth, window.innerHeight) * REACH)
+    const update = () => setDiagonal(Math.hypot(window.innerWidth, window.innerHeight))
     update()
     window.addEventListener('resize', update)
     return () => window.removeEventListener('resize', update)
   }, [])
-  return radius
+  return diagonal
 }
 
 export function Landing(props: LandingProps) {
   const { profile } = props
   const desktop = useDesktop()
   const reduce = useReducedMotion()
-  const radius = useRadius()
+  const diagonal = useDiagonal()
   const [open, setOpen] = useState<Corner | null>(null)
+  const live = useLiveWeather()
+  const [pick, setPick] = useWeatherPick()
+  const place = profile.location.split(',')[0]
 
-  // Hover state lives in a ref too, so the pointer listener reads it fresh.
-  const [hover, setHover] = useState<Hover>(resting)
-  const hoverRef = useRef<Hover>(resting)
+  // Which corner's hover content is in the page. Everything else about hover
+  // lives in refs and is drawn straight to the page each frame, so React
+  // doesn't re-render while the mouse moves.
+  const [mounted, setMounted] = useState<Corner | null>(null)
+  const engine = useRef({
+    open: null as Corner | null,
+    r: { work: 0, resume: 0, hobbies: 0, contact: 0 } as Record<Corner, number>,
+    full: { work: 0, resume: 0, hobbies: 0, contact: 0 } as Record<Corner, number>,
+    x: 0,
+    y: 0,
+    pointer: false,
+    moved: false,
+    // After the close button, wait for the mouse to leave the label before reopening.
+    hold: false,
+    mounted: null as Corner | null,
+    frame: 0,
+    last: 0,
+  })
+  const layers = useRef<Partial<Record<Corner, HTMLDivElement | null>>>({})
+  const inners = useRef<Partial<Record<Corner, HTMLDivElement | null>>>({})
+  const buttons = useRef<Partial<Record<Corner, HTMLButtonElement | null>>>({})
   const modalRef = useRef<Corner | null>(null)
   modalRef.current = open
-  const buttons = useRef<Partial<Record<Corner, HTMLButtonElement | null>>>({})
-  const inners = useRef<Partial<Record<Corner, HTMLDivElement | null>>>({})
-  const closeTimer = useRef<number>()
+  const settings = useRef({ desktop, reduce })
+  settings.current = { desktop, reduce }
 
-  const apply = useCallback((next: Hover) => {
-    const prev = hoverRef.current
-    if (
-      prev.corner === next.corner &&
-      prev.mode === next.mode &&
-      Math.abs(prev.peekR - next.peekR) < 0.5 &&
-      Math.abs(prev.pull - next.pull) < 0.01 &&
-      Math.abs(prev.fullR - next.fullR) < 0.5
-    )
-      return
-    hoverRef.current = next
-    setHover(next)
+  const tick = useCallback((now: number) => {
+    const e = engine.current
+    e.frame = 0
+    const dt = e.last ? Math.min(now - e.last, 64) : 16
+    e.last = now
+    const { desktop, reduce } = settings.current
+    const diag = Math.hypot(window.innerWidth, window.innerHeight)
+    const targets: Record<Corner, number> = { work: 0, resume: 0, hobbies: 0, contact: 0 }
+    let receding = false
+
+    if (desktop && e.pointer && !modalRef.current) {
+      if (e.open) {
+        const corner = corners.find((c) => c.id === e.open)!
+        const box = inners.current[e.open]?.getBoundingClientRect()
+        const onText = box ? distanceToRect(e.x, e.y, box) <= TEXT_SLOP : false
+        const p = reach(corner, e.x, e.y)
+        if (!onText && p < RELEASE) {
+          e.open = null
+        } else {
+          const recede = onText ? 0 : clamp((HOLD - p) / (HOLD - RELEASE), 0, 1)
+          receding = recede > 0
+          targets[corner.id] = (e.full[corner.id] || diag * 0.55) * (1 - RECEDE * recede)
+        }
+      }
+
+      if (!e.open) {
+        let overLabel: Corner | null = null
+        for (const corner of corners) {
+          const rect = buttons.current[corner.id]?.getBoundingClientRect()
+          if (
+            rect &&
+            e.x >= rect.left - BUTTON_SLOP &&
+            e.x <= rect.right + BUTTON_SLOP &&
+            e.y >= rect.top - BUTTON_SLOP &&
+            e.y <= rect.bottom + BUTTON_SLOP
+          )
+            overLabel = corner.id
+        }
+        if (!overLabel) e.hold = false
+        if (overLabel && !e.hold) {
+          e.open = overLabel
+          targets[overLabel] = e.full[overLabel] || diag * 0.55
+        } else if (!reduce) {
+          let best = corners[0]
+          let bestP = -Infinity
+          for (const corner of corners) {
+            const p = reach(corner, e.x, e.y)
+            if (p > bestP) {
+              best = corner
+              bestP = p
+            }
+          }
+          const k = clamp((bestP - PEEK_START) / (PEEK_FULL - PEEK_START), 0, 1)
+          targets[best.id] = PEEK_MAX * Math.pow(k, 1.3)
+        }
+      }
+    } else {
+      e.open = null
+    }
+
+    // The content goes in the page as soon as a corner opens, and comes out
+    // once its circle has closed.
+    if (e.open && e.mounted !== e.open) {
+      e.mounted = e.open
+      setMounted(e.open)
+    }
+
+    let settled = true
+    for (const id of cornerIds) {
+      const target = targets[id]
+      let r = e.r[id]
+      const tau =
+        id === e.open
+          ? r < target
+            ? TAU_OPEN
+            : receding
+              ? TAU_RECEDE
+              : TAU_OPEN
+          : id === e.mounted
+            ? TAU_CLOSE
+            : TAU_PEEK
+      r = reduce ? target : r + (target - r) * (1 - Math.exp(-dt / tau))
+      if (Math.abs(target - r) < 0.4) r = target
+      else settled = false
+      e.r[id] = r
+
+      const layer = layers.current[id]
+      if (layer) {
+        const corner = corners.find((c) => c.id === id)!
+        layer.style.clipPath = `circle(${r.toFixed(1)}px at ${corner.x === 'left' ? '0px' : '100%'} ${corner.y === 'top' ? '0px' : '100%'})`
+        layer.style.visibility = r < 0.5 ? 'hidden' : 'visible'
+        const isOpen = id === e.open
+        layer.style.pointerEvents = isOpen ? 'auto' : 'none'
+        layer.style.zIndex = id === e.mounted ? '20' : '5'
+        layer.dataset.peek = !isOpen && r > 8 ? 'true' : 'false'
+        const inner = inners.current[id]
+        if (inner) {
+          // The text fades in over the last stretch of the circle and out as it recedes.
+          const full = e.full[id] || diag * 0.55
+          inner.style.opacity = String(clamp((r / full - 0.72) / 0.23, 0, 1))
+        }
+      }
+      const button = buttons.current[id]
+      if (button) button.dataset.peek = id !== e.open && r > 8 ? 'true' : 'false'
+    }
+
+    if (e.mounted && e.mounted !== e.open && e.r[e.mounted] === 0) {
+      e.mounted = null
+      setMounted(null)
+    }
+
+    if (!settled || e.moved) {
+      e.moved = false
+      e.frame = window.requestAnimationFrame(tick)
+    }
   }, [])
 
+  const kick = useCallback(() => {
+    const e = engine.current
+    if (!e.frame) {
+      e.last = 0
+      e.frame = window.requestAnimationFrame(tick)
+    }
+  }, [tick])
+
   const closeHover = useCallback(() => {
-    const h = hoverRef.current
-    if (h.mode !== 'open') {
-      if (h.mode === 'peek') apply({ ...h, mode: 'idle', peekR: 0 })
-      return
-    }
-    apply({ ...h, mode: 'closing', pull: 0 })
-    window.clearTimeout(closeTimer.current)
-    closeTimer.current = window.setTimeout(() => apply(resting), CLOSE_MS)
-  }, [apply])
+    const e = engine.current
+    if (e.open) e.hold = true
+    e.open = null
+    kick()
+  }, [kick])
 
-  const showModal = useCallback(
-    (corner: Corner) => {
-      window.clearTimeout(closeTimer.current)
-      apply(resting)
-      setOpen(corner)
-    },
-    [apply],
-  )
-
-  // One pointer listener drives peek, open and close for all four corners.
   useEffect(() => {
-    if (!desktop) {
-      apply(resting)
-      return
-    }
-    let frame = 0
-    let x = 0
-    let y = 0
-
-    const update = () => {
-      frame = 0
-      if (modalRef.current) return
-      const h = hoverRef.current
-
-      if (h.mode === 'open' && h.corner) {
-        const box = inners.current[h.corner]?.getBoundingClientRect()
-        const d = box ? distanceToRect(x, y, box) : 0
-        if (d > CLOSE_FAR) closeHover()
-        else apply({ ...h, pull: clamp((d - CLOSE_NEAR) / (CLOSE_FAR - CLOSE_NEAR), 0, 1) })
-        return
-      }
-      if (h.mode === 'closing') return
-
-      for (const corner of corners) {
-        const rect = buttons.current[corner.id]?.getBoundingClientRect()
-        if (
-          rect &&
-          x >= rect.left - BUTTON_SLOP &&
-          x <= rect.right + BUTTON_SLOP &&
-          y >= rect.top - BUTTON_SLOP &&
-          y <= rect.bottom + BUTTON_SLOP
-        ) {
-          const estimate = Math.hypot(window.innerWidth, window.innerHeight) * 0.55
-          apply({ corner: corner.id, mode: 'open', peekR: h.peekR, pull: 0, fullR: h.fullR || estimate })
-          return
-        }
-      }
-
-      if (reduce) {
-        if (h.mode !== 'idle') apply(resting)
-        return
-      }
-
-      const range = clamp(Math.min(window.innerWidth, window.innerHeight) * 0.35, PEEK_RANGE_MIN, PEEK_RANGE_MAX)
-      let best: Corner | null = null
-      let bestD = range
-      for (const corner of corners) {
-        const p = cornerPoint(corner)
-        const d = Math.hypot(x - p.x, y - p.y)
-        if (d < bestD) {
-          best = corner.id
-          bestD = d
-        }
-      }
-      if (best) {
-        apply({ ...h, corner: best, mode: 'peek', peekR: PEEK_MAX * Math.pow(1 - bestD / range, 1.5), pull: 0 })
-      } else if (h.mode === 'peek') {
-        apply({ ...h, mode: 'idle', peekR: 0 })
-      }
-    }
-
+    const e = engine.current
     const onMove = (event: PointerEvent) => {
       if (event.pointerType !== 'mouse') return
-      x = event.clientX
-      y = event.clientY
-      if (!frame) frame = window.requestAnimationFrame(update)
+      e.x = event.clientX
+      e.y = event.clientY
+      e.pointer = true
+      e.moved = true
+      kick()
     }
     const onOut = (event: MouseEvent) => {
-      if (!event.relatedTarget) closeHover()
+      if (event.relatedTarget) return
+      e.pointer = false
+      e.open = null
+      kick()
     }
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') closeHover()
+      if (event.key === 'Escape' && e.open) closeHover()
     }
-
     document.addEventListener('pointermove', onMove)
     document.addEventListener('mouseout', onOut)
     document.addEventListener('keydown', onKey)
@@ -265,24 +332,29 @@ export function Landing(props: LandingProps) {
       document.removeEventListener('pointermove', onMove)
       document.removeEventListener('mouseout', onOut)
       document.removeEventListener('keydown', onKey)
-      window.cancelAnimationFrame(frame)
+      window.cancelAnimationFrame(e.frame)
+      e.frame = 0
     }
-  }, [desktop, reduce, apply, closeHover])
+  }, [kick, closeHover])
 
-  useEffect(() => () => window.clearTimeout(closeTimer.current), [])
+  // A modal or a switch to touch closes any hover panel.
+  useEffect(() => {
+    if (open || !desktop) {
+      engine.current.open = null
+      kick()
+    }
+  }, [open, desktop, kick])
 
-  // Once a panel is open, size its circle to hug the text instead of the screen.
-  const openCorner = hover.mode === 'open' ? hover.corner : null
+  // Size an open panel's circle to hug its text instead of the whole screen.
   useLayoutEffect(() => {
-    if (!openCorner) return
-    const el = inners.current[openCorner]
+    if (!mounted) return
+    const el = inners.current[mounted]
     if (!el) return
     const measure = () => {
-      const h = hoverRef.current
-      if (h.mode !== 'open' || h.corner !== openCorner) return
       const box = el.getBoundingClientRect()
-      const diagonal = Math.hypot(window.innerWidth, window.innerHeight)
-      apply({ ...h, fullR: Math.min(Math.hypot(box.width, box.height) + HUG_MARGIN, diagonal * 0.92) })
+      const diag = Math.hypot(window.innerWidth, window.innerHeight)
+      engine.current.full[mounted] = Math.min(Math.hypot(box.width, box.height) + HUG_MARGIN, diag * 0.92)
+      kick()
     }
     measure()
     const observer = new ResizeObserver(measure)
@@ -292,11 +364,16 @@ export function Landing(props: LandingProps) {
       observer.disconnect()
       window.removeEventListener('resize', measure)
     }
-  }, [openCorner, apply])
+  }, [mounted, kick])
+
+  const showModal = (corner: Corner) => {
+    engine.current.open = null
+    setOpen(corner)
+  }
 
   return (
     <div className="relative flex min-h-dvh flex-col items-center justify-center px-6 text-[15px] leading-relaxed">
-      <Sky timeZone={profile.timeZone} />
+      <Sky timeZone={profile.timeZone} scene={sceneFromPick(pick, live ?? 'clear')} reduce={reduce} />
 
       <div className="relative z-[1] text-center">
         <h1 className="font-semibold">{profile.name}</h1>
@@ -318,8 +395,9 @@ export function Landing(props: LandingProps) {
         </nav>
       </noscript>
 
-      <div className="fixed left-1/2 top-0 z-10 -translate-x-1/2 p-2 text-muted-foreground sm:p-4">
+      <div className="fixed left-1/2 top-0 z-10 flex -translate-x-1/2 items-start p-2 text-muted-foreground sm:p-4">
         <ThemeToggle />
+        <WeatherPicker pick={pick} onPick={setPick} live={live} place={place} />
       </div>
 
       {desktop &&
@@ -327,8 +405,10 @@ export function Landing(props: LandingProps) {
           <HoverPanel
             key={corner.id}
             corner={corner}
-            hover={hover}
-            reduce={reduce}
+            mounted={mounted === corner.id}
+            layerRef={(el) => {
+              layers.current[corner.id] = el
+            }}
             innerRef={(el) => {
               inners.current[corner.id] = el
             }}
@@ -338,40 +418,36 @@ export function Landing(props: LandingProps) {
           </HoverPanel>
         ))}
 
-      {corners.map((corner) => {
-        const peeking = hover.corner === corner.id && hover.mode === 'peek' && hover.peekR > 8
-        return (
-          <button
-            key={corner.id}
-            ref={(el) => {
-              buttons.current[corner.id] = el
-            }}
-            type="button"
-            onClick={() => showModal(corner.id)}
-            aria-expanded={open === corner.id}
-            aria-controls={`panel-${corner.id}`}
-            aria-haspopup="dialog"
+      {corners.map((corner) => (
+        <button
+          key={corner.id}
+          ref={(el) => {
+            buttons.current[corner.id] = el
+          }}
+          type="button"
+          onClick={() => showModal(corner.id)}
+          aria-expanded={open === corner.id}
+          aria-controls={`panel-${corner.id}`}
+          aria-haspopup="dialog"
+          data-peek="false"
+          className={cn(
+            // White plus difference blending reads dark on the page and
+            // light on the circle as it creeps under the label.
+            'group fixed z-10 flex min-h-12 min-w-12 items-center gap-2 p-4 text-sm text-white opacity-60 mix-blend-difference transition-opacity duration-300 hover:opacity-100 focus-visible:opacity-100 focus-visible:outline-none data-[peek=true]:opacity-100 sm:p-6',
+            corner.x === 'left' ? 'left-0' : 'right-0 flex-row-reverse',
+            corner.y === 'top' ? 'top-0' : 'bottom-0',
+          )}
+        >
+          <span
+            aria-hidden="true"
             className={cn(
-              // White plus difference blending reads dark on the page and
-              // light on the circle as it creeps under the label.
-              'group fixed z-10 flex min-h-12 min-w-12 items-center gap-2 p-4 text-sm text-white mix-blend-difference transition-opacity duration-300 hover:opacity-100 focus-visible:opacity-100 focus-visible:outline-none sm:p-6',
-              peeking ? 'opacity-100' : 'opacity-60',
-              corner.x === 'left' ? 'left-0' : 'right-0 flex-row-reverse',
-              corner.y === 'top' ? 'top-0' : 'bottom-0',
+              'block size-3.5 shrink-0 border-current transition-[width,height] duration-300 ease-out group-hover:size-6 group-focus-visible:size-6 group-data-[peek=true]:size-6',
+              tickBorder[`${corner.x}-${corner.y}`],
             )}
-          >
-            <span
-              aria-hidden="true"
-              className={cn(
-                'block size-3.5 shrink-0 border-current transition-[width,height] duration-300 ease-out group-hover:size-6 group-focus-visible:size-6',
-                peeking && 'size-6',
-                tickBorder[`${corner.x}-${corner.y}`],
-              )}
-            />
-            <span className="group-focus-visible:underline group-focus-visible:underline-offset-4">{corner.label}</span>
-          </button>
-        )
-      })}
+          />
+          <span className="group-focus-visible:underline group-focus-visible:underline-offset-4">{corner.label}</span>
+        </button>
+      ))}
 
       <SiteMenu desktop={desktop} />
 
@@ -380,8 +456,8 @@ export function Landing(props: LandingProps) {
           key={corner.id}
           corner={corner}
           open={open === corner.id}
-          quad={desktop}
-          radius={radius}
+          phone={!desktop}
+          radius={desktop ? diagonal * REACH : diagonal}
           onClose={() => setOpen((was) => (was === corner.id ? null : was))}
         >
           <PanelBody corner={corner.id} {...props} />
@@ -391,55 +467,34 @@ export function Landing(props: LandingProps) {
   )
 }
 
-/** The mouse-driven quarter circle: peeks, opens to hug its text, shrinks and closes. */
+/** The mouse-driven quarter circle. The landing draws its size every frame. */
 function HoverPanel({
   corner,
-  hover,
-  reduce,
+  mounted,
+  layerRef,
   innerRef,
   onClose,
   children,
 }: {
   corner: (typeof corners)[number]
-  hover: Hover
-  reduce: boolean
+  mounted: boolean
+  layerRef: (el: HTMLDivElement | null) => void
   innerRef: (el: HTMLDivElement | null) => void
   onClose: () => void
   children: ReactNode
 }) {
-  const active = hover.corner === corner.id
-  const mode: HoverMode = active ? hover.mode : 'idle'
-  const isOpen = mode === 'open'
-  const mounted = isOpen || mode === 'closing'
   const title = corner.label.charAt(0).toUpperCase() + corner.label.slice(1)
-  const ox = corner.x === 'left' ? '0px' : '100%'
-  const oy = corner.y === 'top' ? '0px' : '100%'
-
-  const r =
-    mode === 'peek' ? hover.peekR : isOpen ? hover.fullR * (1 - PULL_SHRINK * hover.pull) : 0
-  const transition = reduce
-    ? 'none'
-    : mode === 'open'
-      ? hover.pull > 0
-        ? `clip-path ${PULL_MS}ms cubic-bezier(0.2, 0.7, 0.3, 1)`
-        : `clip-path ${OPEN_MS}ms cubic-bezier(0.25, 0.8, 0.25, 1)`
-      : mode === 'closing'
-        ? `clip-path ${CLOSE_MS}ms cubic-bezier(0.4, 0, 0.9, 0.6)`
-        : `clip-path ${PEEK_MS}ms cubic-bezier(0.2, 0.7, 0.3, 1)`
-
   return (
     <div
-      ref={(el) => el?.toggleAttribute('inert', !isOpen)}
-      role={isOpen ? 'region' : undefined}
-      aria-label={isOpen ? title : undefined}
-      aria-hidden={isOpen ? undefined : true}
-      className="fixed inset-0 bg-foreground text-background"
-      style={{
-        clipPath: `circle(${r}px at ${ox} ${oy})`,
-        transition,
-        zIndex: mounted ? 20 : 5,
-        pointerEvents: isOpen ? 'auto' : 'none',
+      ref={(el) => {
+        layerRef(el)
+        el?.toggleAttribute('inert', !mounted)
       }}
+      role={mounted ? 'region' : undefined}
+      aria-label={mounted ? title : undefined}
+      aria-hidden={mounted ? undefined : true}
+      className="fixed inset-0 z-[5] bg-foreground text-background"
+      style={{ clipPath: 'circle(0px at 0px 0px)', visibility: 'hidden', pointerEvents: 'none' }}
     >
       {mounted && (
         <div
@@ -449,10 +504,7 @@ function HoverPanel({
             corner.x === 'left' ? 'left-0' : 'right-0',
             corner.y === 'top' ? 'top-0' : 'bottom-0',
           )}
-          style={{
-            opacity: isOpen ? 1 : 0,
-            transition: reduce ? 'none' : isOpen ? 'opacity 450ms ease 400ms' : 'opacity 150ms ease',
-          }}
+          style={{ opacity: 0 }}
         >
           <div className="mb-5 flex items-start justify-between gap-4">
             <h2 className="text-sm font-semibold uppercase tracking-[0.14em] text-background/70">{title}</h2>
@@ -472,17 +524,21 @@ function HoverPanel({
   )
 }
 
+/**
+ * Click, tap or keyboard. The same quarter circle grows from the corner as a
+ * proper dialog. On a phone it fills the screen, so the text has room.
+ */
 function Panel({
   corner,
   open,
-  quad,
+  phone,
   radius,
   onClose,
   children,
 }: {
   corner: (typeof corners)[number]
   open: boolean
-  quad: boolean
+  phone: boolean
   radius: number
   onClose: () => void
   children: ReactNode
@@ -490,49 +546,45 @@ function Panel({
   const title = corner.label.charAt(0).toUpperCase() + corner.label.slice(1)
   const ox = corner.x === 'left' ? '0%' : '100%'
   const oy = corner.y === 'top' ? '0%' : '100%'
+
   return (
     <DialogPrimitive.Root open={open} onOpenChange={(isOpen) => !isOpen && onClose()}>
       <DialogPrimitive.Portal>
-        {!quad && <DialogPrimitive.Overlay className="panel-overlay fixed inset-0 z-40 bg-black/30 dark:bg-black/50" />}
         <DialogPrimitive.Content
           id={`panel-${corner.id}`}
           aria-describedby={undefined}
-          data-side="bottom"
-          style={
-            quad
-              ? ({
-                  '--ox': ox,
-                  '--oy': oy,
-                  clipPath: `circle(${radius}px at ${ox} ${oy})`,
-                } as CSSProperties)
-              : undefined
-          }
-          className={cn(
-            'z-50 bg-foreground text-background focus:outline-none',
-            quad
-              ? 'quad fixed inset-0'
-              : 'panel fixed inset-x-0 bottom-0 flex max-h-[85dvh] flex-col overflow-y-auto rounded-t-[22px] p-6 shadow-2xl',
-          )}
+          style={{ '--ox': ox, '--oy': oy, clipPath: `circle(${radius}px at ${ox} ${oy})` } as CSSProperties}
+          className="quad fixed inset-0 z-50 bg-foreground text-background focus:outline-none"
         >
           <div
             className={cn(
-              quad &&
-                'quad-inner absolute flex max-h-[calc(100dvh-5rem)] w-[min(600px,48vw)] flex-col overflow-y-auto p-10 lg:p-12',
-              quad && (corner.x === 'left' ? 'left-0' : 'right-0'),
-              quad && (corner.y === 'top' ? 'top-0' : 'bottom-0'),
-              !quad && 'flex flex-col',
+              'quad-inner absolute',
+              phone
+                ? 'inset-0 overflow-y-auto overscroll-contain'
+                : cn(
+                    'flex max-h-[calc(100dvh-5rem)] w-[min(600px,48vw)] flex-col overflow-y-auto p-10 lg:p-12',
+                    corner.x === 'left' ? 'left-0' : 'right-0',
+                    corner.y === 'top' ? 'top-0' : 'bottom-0',
+                  ),
             )}
           >
-            <div className="mb-5 flex items-start justify-between gap-4">
-              <DialogPrimitive.Title className="text-sm font-semibold uppercase tracking-[0.14em] text-background/70">
-                {title}
-              </DialogPrimitive.Title>
-              <DialogPrimitive.Close className="-m-3 flex size-12 shrink-0 items-center justify-center rounded-full text-background/70 transition-colors hover:text-background focus-visible:outline-2 focus-visible:outline-background">
-                <X className="size-5" aria-hidden="true" />
-                <span className="sr-only">Close</span>
-              </DialogPrimitive.Close>
+            <div
+              className={cn(
+                phone && 'flex min-h-full flex-col px-6 pb-[max(1.5rem,env(safe-area-inset-bottom))] pt-6',
+                phone && corner.y === 'bottom' && 'justify-end',
+              )}
+            >
+              <div className="mb-5 flex items-start justify-between gap-4">
+                <DialogPrimitive.Title className="text-sm font-semibold uppercase tracking-[0.14em] text-background/70">
+                  {title}
+                </DialogPrimitive.Title>
+                <DialogPrimitive.Close className="-m-3 flex size-12 shrink-0 items-center justify-center rounded-full text-background/70 transition-colors hover:text-background focus-visible:outline-2 focus-visible:outline-background">
+                  <X className="size-5" aria-hidden="true" />
+                  <span className="sr-only">Close</span>
+                </DialogPrimitive.Close>
+              </div>
+              <div className="flex flex-col">{children}</div>
             </div>
-            {children}
           </div>
         </DialogPrimitive.Content>
       </DialogPrimitive.Portal>
@@ -604,6 +656,7 @@ function PanelBody({ corner, profile, sites, clip, peak, photos }: LandingProps 
               <Counter
                 value={item.value}
                 suffix={item.suffix}
+                grouping={item.grouping}
                 delayMs={300 + i * 150}
                 className="text-2xl font-semibold lg:text-3xl"
               />
