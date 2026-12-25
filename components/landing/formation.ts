@@ -1,12 +1,12 @@
 /**
  * The landing name forming out of the weather: thousands of points sampled
  * from the name's own letters, each carried in from somewhere else and set
- * down in place. Petals fly up from the bottom by day, a shooting star sheds
+ * down in place. A flock of crows sweeps in from a corner by day, a shooting star sheds
  * stardust at night, snowflakes drift together in snow, and in a storm the
  * lightning runs through the letters from where it strikes.
  */
 
-export type FormKind = 'petals' | 'stardust' | 'snow' | 'spark'
+export type FormKind = 'crows' | 'stardust' | 'snow' | 'spark'
 
 type Part = {
   tx: number
@@ -100,18 +100,20 @@ export function makeFormation(
 
   for (const [tx, ty] of targets) {
     const p: Part = { tx, ty, sx: tx, sy: ty, cx: tx, cy: ty, delay: 0, dur: 0, size: 1, rot: 0, spin: 0, phase: rand(0, Math.PI * 2), amp: 0, freq: rand(2, 4) }
-    if (kind === 'petals') {
-      // Up from below the screen on the wind, swirling, and settling onto the letters.
-      p.sx = rand(-0.1 * w, 1.1 * w)
-      p.sy = h + rand(10, 240)
-      p.cx = (p.sx + tx) / 2 + rand(-220, 220)
-      p.cy = p.sy + (ty - p.sy) * 0.6 + rand(-80, 120)
-      p.delay = rand(0, 1)
-      p.dur = rand(1.6, 2.3)
-      p.size = rand(1.3, 2.3) * scale
-      p.rot = rand(0, Math.PI * 2)
-      p.spin = rand(3, 8) * (Math.random() < 0.5 ? -1 : 1)
-      p.amp = rand(8, 26)
+    if (kind === 'crows') {
+      // One flock from off the bottom left corner, swooping up over the name and
+      // dropping onto it, the first letters first.
+      const a = rand(0, Math.PI * 2)
+      const r = Math.sqrt(Math.random()) * 170
+      p.sx = -80 + Math.cos(a) * r
+      p.sy = h + 80 + Math.sin(a) * r * 0.6
+      p.cx = name.left + (tx - name.left) * 0.4 + rand(-120, 120)
+      p.cy = name.top - rand(90, 280)
+      p.delay = ((tx - name.left) / Math.max(1, name.w)) * 0.9 + rand(0, 0.35)
+      p.dur = rand(1.5, 2.1)
+      p.size = rand(1.3, 2.1) * scale
+      p.spin = rand(11, 16)
+      p.amp = rand(4, 12)
     } else if (kind === 'stardust') {
       // Shed from the star's trail as it passes overhead, then drawn into place.
       const s = f.star!
@@ -218,16 +220,48 @@ export function drawFormation(
     return k >= f.end + HOLD ? 'handover' : 'forming'
   }
 
+  if (f.kind === 'crows') {
+    // Each crow flaps on the way in and folds its wings to a dot once it lands.
+    const ink = dark ? `rgba(226,232,240,${0.9 * fade})` : `rgba(15,23,42,${0.9 * fade})`
+    ctx.strokeStyle = ink
+    ctx.fillStyle = ink
+    ctx.lineWidth = 1.1
+    ctx.lineCap = 'round'
+    ctx.lineJoin = 'round'
+    const wings = new Path2D()
+    const bodies = new Path2D()
+    for (const p of f.parts) {
+      const raw = (k - p.delay) / p.dur
+      if (raw < 0) continue
+      const u = easeOut(clamp01(raw))
+      const v = 1 - u
+      let x = v * v * p.sx + 2 * u * v * p.cx + u * u * p.tx
+      const y0 = v * v * p.sy + 2 * u * v * p.cy + u * u * p.ty
+      const loose = Math.pow(v, 1.2)
+      x += Math.sin(t * 2 + p.phase) * p.amp * loose
+      const y = y0 + Math.cos(t * 2.4 + p.phase) * p.amp * 0.5 * loose
+      if (raw < 0.9) {
+        // In flight: two wings from the body, beating, a few pixels across.
+        const span = p.size * (1.6 + 2.6 * loose)
+        const beat = Math.sin(t * p.spin + p.phase) * span * 0.55
+        wings.moveTo(x - span, y + beat)
+        wings.quadraticCurveTo(x - span * 0.45, y - span * 0.15, x, y)
+        wings.quadraticCurveTo(x + span * 0.45, y - span * 0.15, x + span, y + beat)
+      }
+      const b = p.size * (raw < 0.9 ? 0.7 : 1)
+      bodies.rect(x - b / 2, y - b / 2, b, b)
+    }
+    ctx.stroke(wings)
+    ctx.fill(bodies)
+    return k >= f.end + HOLD ? 'handover' : 'forming'
+  }
+
   const color =
-    f.kind === 'petals'
-      ? dark
-        ? `rgba(226,232,240,${0.9 * fade})`
-        : `rgba(15,23,42,${0.9 * fade})`
-      : f.kind === 'stardust'
-        ? `rgba(255,255,255,${fade})`
-        : dark
-          ? `rgba(241,245,249,${0.9 * fade})`
-          : `rgba(71,85,105,${0.9 * fade})`
+    f.kind === 'stardust'
+      ? `rgba(255,255,255,${fade})`
+      : dark
+        ? `rgba(241,245,249,${0.9 * fade})`
+        : `rgba(71,85,105,${0.9 * fade})`
   ctx.fillStyle = color
   ctx.beginPath()
   for (const p of f.parts) {
@@ -236,22 +270,12 @@ export function drawFormation(
     const u = easeOut(clamp01(raw))
     const v = 1 - u
     let x = v * v * p.sx + 2 * u * v * p.cx + u * u * p.tx
-    let y = v * v * p.sy + 2 * u * v * p.cy + u * u * p.ty
+    const y = v * v * p.sy + 2 * u * v * p.cy + u * u * p.ty
     const loose = Math.pow(v, 1.5)
     if (p.amp) x += Math.sin(t * p.freq + p.phase) * p.amp * loose
-    if (f.kind === 'petals') {
-      // Tumbling while it flies, lying flat once it lands.
-      const flip = Math.abs(Math.cos(t * p.spin + p.phase))
-      const rx = p.size * (1 + 0.6 * loose)
-      const ry = Math.max(p.size * 0.45, p.size * (0.3 + 0.6 * (loose ? flip : 1)))
-      const rot = p.rot + t * p.spin * 0.4 * loose
-      ctx.moveTo(x + rx * Math.cos(rot), y + rx * Math.sin(rot))
-      ctx.ellipse(x, y, rx, ry, rot, 0, Math.PI * 2)
-    } else {
-      // Stardust twinkles on its way in.
-      const s = f.kind === 'stardust' && raw < 1 ? p.size * (0.7 + 0.5 * Math.abs(Math.sin(t * 9 + p.phase))) : p.size
-      ctx.rect(x - s / 2, y - s / 2, s, s)
-    }
+    // Stardust twinkles on its way in.
+    const s = f.kind === 'stardust' && raw < 1 ? p.size * (0.7 + 0.5 * Math.abs(Math.sin(t * 9 + p.phase))) : p.size
+    ctx.rect(x - s / 2, y - s / 2, s, s)
   }
   ctx.fill()
   return k >= f.end + HOLD ? 'handover' : 'forming'
