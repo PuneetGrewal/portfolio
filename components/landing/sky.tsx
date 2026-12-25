@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'react'
 import { useTheme } from 'next-themes'
 import { Cloud, CloudLightning, CloudRain, CloudSnow, Moon, Sun } from 'lucide-react'
 
+import { drawFormation, makeFormation, sampleTargets, type FormKind, type Formation } from '@/components/landing/formation'
 import { clockIn, daylight } from '@/lib/daylight'
 import { cn } from '@/lib/utils'
 
@@ -128,7 +129,6 @@ type Ripple = { x: number; age: number }
 type Star = { x: number; y: number; r: number; a: number; speed: number; phase: number }
 type Streak = { x: number; y: number; dx: number; dy: number; age: number }
 type Flake = { x: number; y: number; r: number; v: number; a: number; phase: number; amp: number; freq: number }
-type Petal = { x: number; y: number; vx: number; size: number; rot: number; spin: number; phase: number; amp: number; freq: number; light: boolean }
 type Bolt = { points: [number, number][]; branches: [number, number][][]; at: number }
 
 const SPLASH_LIFE = 0.35
@@ -137,25 +137,8 @@ const STREAK_LIFE = 0.9
 const BOLT_LIFE = 0.45
 /** When the first strike lands, after the page opens. */
 const REVEAL_AT = 1_500
-/** When the petals, shooting star or gust set off in weather without a storm. */
+/** When the name starts to form in weather without a storm. */
 const SOFT_REVEAL_AT = 600
-const STAR_SPEED = 1_100
-const GUST_SPEED = 1_200
-
-const clamp01 = (n: number) => Math.min(1, Math.max(0, n))
-
-/** A petal: a small oval that tumbles as it flies, so it narrows and widens. */
-function drawPetal(ctx: CanvasRenderingContext2D, x: number, y: number, size: number, rot: number, flip: number, color: string) {
-  ctx.save()
-  ctx.translate(x, y)
-  ctx.rotate(rot)
-  ctx.scale(1, 0.25 + 0.75 * Math.abs(flip))
-  ctx.fillStyle = color
-  ctx.beginPath()
-  ctx.ellipse(0, 0, size, size * 0.6, 0, 0, Math.PI * 2)
-  ctx.fill()
-  ctx.restore()
-}
 
 /** A jagged bolt from above the screen down to (x, y), with a branch or two. */
 function makeBolt(x: number, y: number, at: number): Bolt {
@@ -278,9 +261,7 @@ function StormCanvas({ scene, dark, stars, reduce }: { scene: Scene; dark: boole
     let revealed = false
     // The name only stops rain once it is fully showing.
     let solid = false
-    let reveal: { kind: 'petals' | 'star' | 'gust'; at: number; x: number; y: number } | null = null
-    let petals: Petal[] = []
-    let gustFront = -Infinity
+    let formation: Formation | null = null
     let nameEl: HTMLElement | null = null
     let shield: Shield | null = null
     let puddle = 0
@@ -354,9 +335,9 @@ function StormCanvas({ scene, dark, stars, reduce }: { scene: Scene; dark: boole
       const snowing = scene === 'snow' && !reduce
       ctx.clearRect(0, 0, w, h)
 
-      // The name appears once: struck by lightning in a storm, swept in by a
-      // gust in snow, uncovered by petals on the wind by day or a shooting star
-      // at night, and shown at once with reduced motion.
+      // The name forms once, out of the weather: lightning running through the
+      // letters in a storm, snowflakes in snow, petals by day and stardust at
+      // night. With reduced motion it is simply there.
       const wait = scene === 'storm' ? REVEAL_AT : SOFT_REVEAL_AT
       if (!revealed && (reduce || now - started >= wait)) {
         nameEl = document.querySelector<HTMLElement>('[data-rain-name]')
@@ -367,34 +348,12 @@ function StormCanvas({ scene, dark, stars, reduce }: { scene: Scene; dark: boole
           if (reduce || !sh) {
             el.dataset.lit = 'still'
             solid = true
-          } else if (scene === 'storm') {
-            strike(now, dark, sh.left + sh.w * rand(0.3, 0.7), sh.top + 10)
-            el.dataset.lit = 'strike'
-            solid = true
           } else {
-            const kind = scene === 'snow' ? 'gust' : dark ? 'star' : 'petals'
-            if (kind === 'petals') {
-              // A drift of petals, thickest across the name, starting just off to its left.
-              const th = sh.h - 20
-              petals = Array.from({ length: 46 }, () => {
-                const spread = (Math.random() + Math.random() + Math.random() - 1.5) * 2
-                return {
-                  x: sh.left - rand(60, 520),
-                  y: sh.top + sh.h / 2 + spread * th * 1.4,
-                  vx: rand(440, 620),
-                  size: th * rand(0.18, 0.34),
-                  rot: rand(0, Math.PI * 2),
-                  spin: rand(2, 6) * (Math.random() < 0.5 ? -1 : 1),
-                  phase: rand(0, Math.PI * 2),
-                  amp: rand(20, 60),
-                  freq: rand(2, 4),
-                  light: Math.random() < 0.5,
-                }
-              })
-            }
-            reveal = { kind, at: now, x: sh.left + sh.w / 2, y: sh.top + sh.h / 2 }
-            el.style.setProperty('--reveal', '0')
-            el.dataset.lit = kind
+            const kind: FormKind = scene === 'storm' ? 'spark' : scene === 'snow' ? 'snow' : dark ? 'stardust' : 'petals'
+            const targets = sampleTargets(sh.alpha, sh.shape.width, sh.shape.height, sh.dpr, sh.left, sh.top, w < 640 ? 1_400 : 2_600)
+            formation = makeFormation(kind, targets, now, { w, h }, { left: sh.left + 10, top: sh.top + 10, w: sh.w - 20, h: sh.h - 20 })
+            if (kind === 'spark' && formation.hit) strike(now, dark, formation.hit.x, formation.hit.y)
+            el.dataset.lit = 'forming'
           }
         }
       }
@@ -557,9 +516,6 @@ function StormCanvas({ scene, dark, stars, reduce }: { scene: Scene; dark: boole
         for (let i = flakes.length - 1; i >= 0; i--) {
           const f = flakes[i]
           f.y += f.v * dt
-          // The gust shoves the flakes it passes, then lets them settle.
-          const behind = gustFront - f.x
-          if (behind > 0 && behind < 500) f.x += 700 * (1 - behind / 500) * dt
           const fx = f.x + Math.sin(t * f.freq + f.phase) * f.amp
           if (f.y > h + 4 || (solid && shield && solidAt(shield, fx, f.y))) {
             if (snowing) flakes[i] = newFlake(false)
@@ -574,67 +530,15 @@ function StormCanvas({ scene, dark, stars, reduce }: { scene: Scene; dark: boole
         ctx.globalAlpha = 1
       }
 
-      if (reveal && nameEl) {
-        const k = (now - reveal.at) / 1000
-        const sh = shield
-        let p = 0
-        let done = false
-        if (reveal.kind === 'petals') {
-          // The wind carries the petals across and the name is there once they pass.
-          for (const pt of petals) {
-            pt.x += pt.vx * dt
-            const py = pt.y + Math.sin(t * pt.freq + pt.phase) * pt.amp
-            drawPetal(ctx, pt.x, py, pt.size, pt.rot + t * pt.spin * 0.5, Math.cos(t * pt.spin + pt.phase), pt.light ? 'rgba(248,200,212,0.9)' : 'rgba(232,150,172,0.85)')
-          }
-          const edge = (sh?.left ?? 0) - 290 + 530 * k - (sh?.w ?? 0) * 0.1
-          p = sh ? clamp01((edge - sh.left) / sh.w) : 1
-          done = petals.every((pt) => pt.x > w + 40)
-          if (done) petals = []
-        } else if (reveal.kind === 'star') {
-          // In from the left, dipping through the middle of the name, as tall as its letters.
-          const angle = 0.12
-          const th = sh ? sh.h - 20 : 24
-          const sx = (sh?.left ?? 0) - 260
-          const sy = reveal.y - Math.tan(angle) * (260 + (sh?.w ?? 0) / 2)
-          const travel = STAR_SPEED * k
-          const hx = sx + Math.cos(angle) * travel
-          const hy = sy + Math.sin(angle) * travel
-          const len = Math.min(Math.max(260, (sh?.w ?? 0) * 0.9), travel)
-          const fade = clamp01((w + 200 - hx) / 300)
-          const grad = ctx.createLinearGradient(hx, hy, hx - Math.cos(angle) * len, hy - Math.sin(angle) * len)
-          grad.addColorStop(0, `rgba(255,255,255,${0.95 * fade})`)
-          grad.addColorStop(1, 'rgba(255,255,255,0)')
-          ctx.strokeStyle = grad
-          ctx.save()
-          ctx.lineCap = 'round'
-          ctx.lineWidth = Math.max(2, th * 0.2)
-          ctx.shadowColor = 'rgba(210,225,255,0.9)'
-          ctx.shadowBlur = th * 0.8
-          ctx.beginPath()
-          ctx.moveTo(hx, hy)
-          ctx.lineTo(hx - Math.cos(angle) * len, hy - Math.sin(angle) * len)
-          ctx.stroke()
-          ctx.fillStyle = `rgba(255,255,255,${fade})`
-          ctx.beginPath()
-          ctx.arc(hx, hy, Math.max(2.5, th * 0.22), 0, Math.PI * 2)
-          ctx.fill()
-          ctx.restore()
-          p = sh ? clamp01((hx - sh.left) / sh.w) : 1
-          done = hx > w + 200
-        } else {
-          gustFront = (sh?.left ?? 0) - 250 + GUST_SPEED * k
-          p = sh ? clamp01((gustFront - sh.left) / sh.w) : 1
-          done = gustFront > w + 500
-          if (done) gustFront = -Infinity
-        }
-        nameEl.style.setProperty('--reveal', p.toFixed(3))
-        if (p >= 1) solid = true
-        if (done) {
-          nameEl.dataset.lit = 'still'
-          nameEl.style.removeProperty('--reveal')
+      if (formation && nameEl) {
+        const state = drawFormation(ctx, formation, now, props.current.dark, { w, h })
+        // Once every point is in place the crisp text fades in over them, and the rain starts to hit it.
+        if (state !== 'forming' && !formation.handedOver) {
+          formation.handedOver = true
+          nameEl.dataset.lit = 'formed'
           solid = true
-          reveal = null
         }
+        if (state === 'done') formation = null
       }
 
       // Lightning in a storm every 7 to 16 seconds, a visible bolt about half the time.

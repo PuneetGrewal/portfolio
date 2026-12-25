@@ -408,8 +408,8 @@ export function Landing(props: LandingProps) {
       <Sky timeZone={profile.timeZone} scene={sceneFromPick(pick, live)} reduce={reduce} />
 
       <div className="relative z-[1] text-center">
-        {/* The rain bounces off this name, and the first lightning strike reveals it. */}
-        <h1 className="mb-1.5 whitespace-nowrap text-[22px] font-semibold leading-none">
+        {/* The weather forms this name out of points as the page opens, and the rain bounces off it. */}
+        <h1 className="mb-3 whitespace-nowrap text-4xl font-semibold leading-none sm:text-6xl">
           <span data-rain-name className="rain-name">
             {profile.name}
           </span>

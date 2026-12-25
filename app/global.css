@@ -404,43 +404,17 @@ table {
   }
 }
 
-/* The landing name stays hidden until the sky reveals it: a lightning strike
-   in a storm, a plain fade otherwise. It shows anyway after 4s if no script runs. */
+/* The landing name stays hidden while the weather forms it out of points,
+   then the crisp text fades in over them. It shows anyway after 5s if no script runs. */
 @keyframes name-fallback { to { opacity: 1; } }
-@keyframes name-strike {
-  0% { opacity: 1; text-shadow: 0 0 28px rgb(255 255 255 / 0.95), 0 0 8px rgb(255 255 255); }
-  12% { opacity: 0.55; }
-  22% { opacity: 1; }
-  100% { opacity: 1; text-shadow: 0 0 0 transparent; }
-}
-@keyframes name-fade {
-  from { opacity: 0; filter: blur(6px); }
-  to { opacity: 1; filter: blur(0); }
-}
 .rain-name {
   display: inline-block;
   opacity: 0;
-  animation: name-fallback 0.6s ease-out 4s forwards;
+  animation: name-fallback 0.6s ease-out 5s forwards;
 }
-.rain-name[data-lit='strike'] { animation: name-strike 1.6s ease-out forwards; }
-.rain-name[data-lit='fade'] { animation: name-fade 1.2s ease-out forwards; }
+.rain-name[data-lit='forming'] { opacity: 0; animation: none; }
+.rain-name[data-lit='formed'] { opacity: 1; animation: none; transition: opacity 0.7s ease-out; }
 .rain-name[data-lit='still'] { opacity: 1; animation: none; }
-/* Petals, a shooting star or a gust uncover the name from left to right.
-   The script moves --reveal from 0 to 1. */
-.rain-name[data-lit='petals'],
-.rain-name[data-lit='star'],
-.rain-name[data-lit='gust'] {
-  opacity: 1;
-  animation: none;
-  --edge-a: calc(var(--reveal, 0) * 130% - 30%);
-  --edge-b: calc(var(--reveal, 0) * 130%);
-}
-.rain-name[data-lit='petals'],
-.rain-name[data-lit='star'],
-.rain-name[data-lit='gust'] {
-  -webkit-mask-image: linear-gradient(to right, #000 var(--edge-a), transparent var(--edge-b));
-  mask-image: linear-gradient(to right, #000 var(--edge-a), transparent var(--edge-b));
-}
 @media (prefers-reduced-motion: reduce) {
   .rain-name { opacity: 1; animation: none; }
 }
