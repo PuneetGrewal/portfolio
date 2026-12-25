@@ -17,7 +17,7 @@ import { X } from 'lucide-react'
 import { Counter } from '@/components/counter'
 import { Clock } from '@/components/landing/clock'
 import { SiteMenu } from '@/components/landing/site-menu'
-import { Sky, WeatherPicker, sceneFromPick, useLiveWeather, useWeatherPick } from '@/components/landing/sky'
+import { Sky } from '@/components/landing/sky'
 import { ThemeToggle } from '@/components/theme-toggle'
 import { cn } from '@/lib/utils'
 import type { Site } from '@/lib/sites'
@@ -176,9 +176,6 @@ export function Landing(props: LandingProps) {
   const desktop = useDesktop()
   const reduce = useReducedMotion()
   const [open, setOpen] = useState<Corner | null>(null)
-  const live = useLiveWeather()
-  const [pick, setPick] = useWeatherPick()
-  const place = profile.location.split(',')[0]
 
   // Which corner's hover content is in the page. Everything else about hover
   // lives in refs and is drawn straight to the page each frame, so React
@@ -405,10 +402,15 @@ export function Landing(props: LandingProps) {
 
   return (
     <div className="relative flex min-h-dvh flex-col items-center justify-center px-6 text-[15px] leading-relaxed">
-      <Sky timeZone={profile.timeZone} scene={sceneFromPick(pick, live ?? 'clear')} reduce={reduce} />
+      <Sky timeZone={profile.timeZone} reduce={reduce} />
 
       <div className="relative z-[1] text-center">
-        <h1 className="font-semibold">{profile.name}</h1>
+        {/* The rain bounces off this name, and its splashes trace it before the letters fade in. */}
+        <h1 className="mb-3 whitespace-nowrap text-4xl font-semibold leading-none sm:text-7xl">
+          <span data-rain-name className="rain-name">
+            {profile.name}
+          </span>
+        </h1>
         <p>{profile.role}</p>
         <p className="text-muted-foreground">
           {profile.location}
@@ -427,7 +429,6 @@ export function Landing(props: LandingProps) {
 
       <div className="fixed left-1/2 top-0 z-10 flex -translate-x-1/2 items-start p-2 text-muted-foreground sm:p-4">
         <ThemeToggle />
-        <WeatherPicker pick={pick} onPick={setPick} live={live} place={place} />
       </div>
 
       {desktop &&

@@ -1,73 +1,10 @@
 'use client'
 
-import { useEffect, useRef, useState, type CSSProperties } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useTheme } from 'next-themes'
-import { Cloud, CloudLightning, CloudRain, CloudSnow, Moon, Sun } from 'lucide-react'
 
 import { clockIn, daylight } from '@/lib/daylight'
 import { cn } from '@/lib/utils'
-
-/** What the sky shows. Storm is rain with the odd flash of lightning. */
-export type Scene = 'clear' | 'clouds' | 'rain' | 'storm' | 'snow'
-export type WeatherPick = 'live' | 'clear' | 'clouds' | 'rain' | 'snow'
-
-const picks: WeatherPick[] = ['live', 'clear', 'clouds', 'rain', 'snow']
-const PICK_KEY = 'weather-pick'
-
-/** WMO weather codes, as Open-Meteo reports them, to a scene. */
-export function sceneFromCode(code: number | null): Scene {
-  if (code === null) return 'clear'
-  if (code <= 1) return 'clear'
-  if (code <= 48) return 'clouds'
-  if ((code >= 71 && code <= 77) || code === 85 || code === 86) return 'snow'
-  if (code >= 95) return 'storm'
-  return 'rain'
-}
-
-export function sceneFromPick(pick: WeatherPick, live: Scene): Scene {
-  if (pick === 'live') return live
-  // Picked rain gets the occasional flash of lightning; live rain only does in a storm.
-  if (pick === 'rain') return 'storm'
-  return pick
-}
-
-/** The current weather where Puneet is, refreshed every 15 minutes. */
-export function useLiveWeather() {
-  const [scene, setScene] = useState<Scene | null>(null)
-  useEffect(() => {
-    let cancelled = false
-    const load = () =>
-      fetch('/api/weather')
-        .then((res) => (res.ok ? res.json() : { code: null }))
-        .then((data: { code: number | null }) => !cancelled && setScene(sceneFromCode(data.code)))
-        .catch(() => !cancelled && setScene('clear'))
-    load()
-    const id = window.setInterval(load, 15 * 60_000)
-    return () => {
-      cancelled = true
-      window.clearInterval(id)
-    }
-  }, [])
-  return scene
-}
-
-/** The visitor's weather pick, kept for the rest of their visit. */
-export function useWeatherPick() {
-  const [pick, setPick] = useState<WeatherPick>('live')
-  useEffect(() => {
-    try {
-      const saved = sessionStorage.getItem(PICK_KEY) as WeatherPick | null
-      if (saved && picks.includes(saved)) setPick(saved)
-    } catch {}
-  }, [])
-  const choose = (next: WeatherPick) => {
-    setPick(next)
-    try {
-      sessionStorage.setItem(PICK_KEY, next)
-    } catch {}
-  }
-  return [pick, choose] as const
-}
 
 function useDark() {
   const { resolvedTheme } = useTheme()
@@ -75,11 +12,11 @@ function useDark() {
 }
 
 /**
- * The sky behind the landing page. The time in Vancouver sets the light: a
- * warm glow rising at dawn, a soft sun in the day, a pink glow at dusk and
- * darkness with stars at night. The weather adds clouds, rain or snow.
+ * The sky behind the landing page: a constant rainstorm with lightning.
+ * In light mode the time in Vancouver still tints the top of the page; in
+ * dark mode the page stays one flat shade, so no band shows where a tint ends.
  */
-export function Sky({ timeZone, scene, reduce }: { timeZone: string; scene: Scene; reduce: boolean }) {
+export function Sky({ timeZone, reduce }: { timeZone: string; reduce: boolean }) {
   const dark = useDark()
   const [light, setLight] = useState<ReturnType<typeof daylight> | null>(null)
 
@@ -91,21 +28,9 @@ export function Sky({ timeZone, scene, reduce }: { timeZone: string; scene: Scen
   }, [timeZone])
 
   const w = light ?? { dawn: 0, day: 0, dusk: 0, night: 0 }
-  const overcast = scene === 'clear' ? 0 : scene === 'clouds' ? 0.6 : 1
-  // In light mode at night (the visitor's pick) the sky reads as day.
   const layers: Record<string, number> = dark
-    ? {
-        'dusk-dark': w.dusk * (1 - overcast * 0.5),
-        'overcast-dark': overcast * 0.8,
-      }
-    : {
-        dawn: w.dawn * (1 - overcast * 0.6),
-        day: (w.day + w.night) * (1 - overcast),
-        dusk: w.dusk * (1 - overcast * 0.6),
-        overcast,
-      }
-  const stars = dark ? (1 - w.dusk * 0.7) * (scene === 'clear' ? 1 : scene === 'clouds' ? 0.35 : 0) : 0
-  const clouds = scene === 'clouds' ? 1 : scene === 'snow' ? 0.6 : scene === 'clear' ? 0 : 0.8
+    ? {}
+    : { dawn: w.dawn * 0.4, dusk: w.dusk * 0.4, overcast: 1 }
 
   return (
     <div
@@ -120,34 +45,97 @@ export function Sky({ timeZone, scene, reduce }: { timeZone: string; scene: Scen
           style={{ opacity }}
         />
       ))}
-      <div className="absolute inset-0 transition-opacity duration-[2000ms]" style={{ opacity: clouds }}>
-        <div className="sky-cloud" style={{ '--top': '5%', '--dur': '150s', '--delay': '-40s' } as CSSProperties} />
-        <div className="sky-cloud" style={{ '--top': '15%', '--dur': '210s', '--delay': '-150s' } as CSSProperties} />
-        <div className="sky-cloud" style={{ '--top': '26%', '--dur': '180s', '--delay': '-95s' } as CSSProperties} />
-      </div>
-      <WeatherCanvas scene={scene} dark={dark} stars={stars} reduce={reduce} />
+      <StormCanvas dark={dark} reduce={reduce} />
     </div>
   )
 }
 
 const rand = (min: number, max: number) => min + Math.random() * (max - min)
 
-type Star = { x: number; y: number; r: number; a: number; speed: number; phase: number }
 type Drop = { x: number; y: number; v: number; len: number }
-type Flake = { x: number; y: number; r: number; v: number; a: number; phase: number; amp: number; freq: number }
 type Bit = { x: number; y: number; vx: number; vy: number; age: number }
 type Ripple = { x: number; age: number }
-type Streak = { x: number; y: number; dx: number; dy: number; age: number }
 
 const SPLASH_LIFE = 0.35
 const RIPPLE_LIFE = 0.6
-const STREAK_LIFE = 0.9
+/** How fast the wet shine on the name dries, per second. */
+const DRY_RATE = 0.35
+const DOT = 7
 
-/** Stars, shooting stars, rain with splashes and a puddle, lightning and snow, on one canvas. */
-function WeatherCanvas({ scene, dark, stars, reduce }: { scene: Scene; dark: boolean; stars: number; reduce: boolean }) {
+/**
+ * The name as a solid the rain hits. `alpha` is the name's shape, drawn with
+ * the page's own font, used to test where a drop lands. Each hit leaves a dot
+ * of shine on `wet`, and `view` is that shine cut to the letters.
+ */
+type Shield = {
+  left: number
+  top: number
+  w: number
+  h: number
+  dpr: number
+  alpha: Uint8ClampedArray
+  shape: HTMLCanvasElement
+  wet: HTMLCanvasElement
+  view: HTMLCanvasElement
+  rect: string
+}
+
+function buildShield(): Shield | null {
+  const el = document.querySelector<HTMLElement>('[data-rain-name]')
+  const text = el?.textContent?.trim()
+  if (!el || !text) return null
+  const r = el.getBoundingClientRect()
+  if (!r.width || !r.height) return null
+  const cs = getComputedStyle(el)
+  const pad = 10
+  const dpr = Math.min(window.devicePixelRatio || 1, 2)
+  const w = Math.ceil(r.width + pad * 2)
+  const h = Math.ceil(r.height + pad * 2)
+  const make = () => {
+    const c = document.createElement('canvas')
+    c.width = Math.round(w * dpr)
+    c.height = Math.round(h * dpr)
+    return c
+  }
+  const shape = make()
+  const s = shape.getContext('2d', { willReadFrequently: true })
+  if (!s) return null
+  s.scale(dpr, dpr)
+  s.font = `${cs.fontStyle} ${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`
+  if ('letterSpacing' in s && cs.letterSpacing !== 'normal') (s as { letterSpacing: string }).letterSpacing = cs.letterSpacing
+  s.textBaseline = 'alphabetic'
+  s.fillStyle = '#fff'
+  const m = s.measureText(text)
+  const ascent = m.fontBoundingBoxAscent ?? m.actualBoundingBoxAscent
+  const descent = m.fontBoundingBoxDescent ?? m.actualBoundingBoxDescent
+  s.fillText(text, pad + (r.width - m.width) / 2, pad + (r.height - (ascent + descent)) / 2 + ascent)
+  return {
+    left: r.left - pad,
+    top: r.top - pad,
+    w,
+    h,
+    dpr,
+    alpha: s.getImageData(0, 0, shape.width, shape.height).data,
+    shape,
+    wet: make(),
+    view: make(),
+    rect: `${r.left},${r.top},${r.width},${r.height}`,
+  }
+}
+
+function solidAt(sh: Shield, x: number, y: number) {
+  const px = Math.floor((x - sh.left) * sh.dpr)
+  const py = Math.floor((y - sh.top) * sh.dpr)
+  const cw = sh.shape.width
+  if (px < 0 || py < 0 || px >= cw || py >= sh.shape.height) return false
+  return sh.alpha[(py * cw + px) * 4 + 3] > 110
+}
+
+/** Heavy rain that splashes off the name and the bottom of the screen, with a fixed puddle and lightning. */
+function StormCanvas({ dark, reduce }: { dark: boolean; reduce: boolean }) {
   const ref = useRef<HTMLCanvasElement>(null)
-  const props = useRef({ scene, dark, stars, reduce })
-  props.current = { scene, dark, stars, reduce }
+  const props = useRef({ dark, reduce })
+  props.current = { dark, reduce }
 
   useEffect(() => {
     const canvas = ref.current
@@ -156,19 +144,28 @@ function WeatherCanvas({ scene, dark, stars, reduce }: { scene: Scene; dark: boo
 
     let w = 0
     let h = 0
-    let starList: Star[] = []
     let drops: Drop[] = []
-    let flakes: Flake[] = []
     let bits: Bit[] = []
     let ripples: Ripple[] = []
-    let streak: Streak | null = null
     let flashes: { at: number; a: number }[] = []
+    let shield: Shield | null = null
+    let wetDirty = false
     let puddle = 0
     let started = performance.now()
-    let nextStreak = started + rand(5_000, 12_000)
-    let nextFlash = started + rand(4_000, 9_000)
+    let nextFlash = started + rand(2_500, 4_500)
+    let nextShieldCheck = 0
     let last = started
     let frame = 0
+
+    // A soft white dot, stamped wherever a drop hits the name.
+    const dot = document.createElement('canvas')
+    dot.width = dot.height = DOT * 2
+    const dc = dot.getContext('2d')!
+    const dg = dc.createRadialGradient(DOT, DOT, 0, DOT, DOT, DOT)
+    dg.addColorStop(0, 'rgba(255,255,255,0.55)')
+    dg.addColorStop(1, 'rgba(255,255,255,0)')
+    dc.fillStyle = dg
+    dc.fillRect(0, 0, DOT * 2, DOT * 2)
 
     const resize = () => {
       const dpr = Math.min(window.devicePixelRatio || 1, 2)
@@ -177,95 +174,49 @@ function WeatherCanvas({ scene, dark, stars, reduce }: { scene: Scene; dark: boo
       canvas.width = Math.round(w * dpr)
       canvas.height = Math.round(h * dpr)
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
-      // Sparse on purpose: about 55 stars on a laptop screen, most near the top.
-      starList = Array.from({ length: Math.round((w * h) / 24_000) }, () => ({
-        x: rand(0, w),
-        y: Math.pow(Math.random(), 1.6) * h * 0.8,
-        r: rand(0.35, 1.05),
-        a: rand(0.35, 0.9),
-        speed: rand(0.4, 1.4),
-        phase: rand(0, Math.PI * 2),
-      }))
+      shield = buildShield()
     }
 
-    const dropTarget = () => Math.round((w * h) / 16_000)
-    const flakeTarget = () => Math.round((w * h) / 18_000)
+    // About 220 drops on a laptop screen.
+    const dropTarget = () => Math.round((w * h) / 6_500)
     const newDrop = (anywhere: boolean): Drop => {
-      const len = rand(10, 18)
-      return { x: rand(-60, w), y: anywhere ? rand(-h, h) : rand(-h * 0.3, -len), v: rand(850, 1200), len }
+      const len = rand(11, 20)
+      return { x: rand(-80, w), y: anywhere ? rand(-h, h) : rand(-h * 0.3, -len), v: rand(900, 1300), len }
     }
-    const newFlake = (anywhere: boolean): Flake => ({
-      x: rand(0, w),
-      y: anywhere ? rand(-h, h) : rand(-h * 0.2, -4),
-      r: rand(0.9, 2.4),
-      v: rand(22, 55),
-      a: rand(0.5, 0.95),
-      phase: rand(0, Math.PI * 2),
-      amp: rand(8, 26),
-      freq: rand(0.3, 0.8),
-    })
+
+    const hitName = (sh: Shield, x: number, y: number) => {
+      const wc = sh.wet.getContext('2d')!
+      wc.setTransform(sh.dpr, 0, 0, sh.dpr, 0, 0)
+      wc.globalCompositeOperation = 'source-over'
+      wc.drawImage(dot, x - sh.left - DOT, y - sh.top - DOT)
+      wetDirty = true
+      // The drop breaks up and the pieces fly off to the sides.
+      for (let j = 0; j < 3; j++) bits.push({ x, y: y - 1, vx: rand(-130, 130), vy: -rand(70, 160), age: 0 })
+    }
 
     const draw = (now: number) => {
       frame = window.requestAnimationFrame(draw)
       const dt = Math.min((now - last) / 1000, 0.05)
       last = now
-      const t = now / 1000
-      const { scene, dark, stars, reduce } = props.current
-      const raining = (scene === 'rain' || scene === 'storm') && !reduce
-      const snowing = scene === 'snow' && !reduce
+      const { dark, reduce } = props.current
+      const raining = !reduce
       ctx.clearRect(0, 0, w, h)
 
-      // Stars twinkle slowly; reduced motion keeps them still.
-      if (stars > 0.01) {
-        ctx.fillStyle = '#fff'
-        for (const s of starList) {
-          const twinkle = reduce ? 1 : 0.55 + 0.45 * Math.sin(t * s.speed + s.phase)
-          ctx.globalAlpha = s.a * twinkle * stars
-          ctx.beginPath()
-          ctx.arc(s.x, s.y, s.r, 0, Math.PI * 2)
-          ctx.fill()
-        }
-        ctx.globalAlpha = 1
+      // The name can move when fonts load or the layout settles.
+      if (now >= nextShieldCheck) {
+        nextShieldCheck = now + 1_000
+        const r = document.querySelector('[data-rain-name]')?.getBoundingClientRect()
+        const key = r ? `${r.left},${r.top},${r.width},${r.height}` : ''
+        if (key !== (shield?.rect ?? '')) shield = buildShield()
       }
 
-      // A shooting star every 15 to 35 seconds on a clear night.
-      if (!reduce && stars > 0.6 && !streak && now >= nextStreak) {
-        const dir = Math.random() < 0.5 ? -1 : 1
-        const angle = rand(0.35, 0.6)
-        streak = { x: rand(w * 0.15, w * 0.85), y: rand(h * 0.04, h * 0.3), dx: Math.cos(angle) * dir, dy: Math.sin(angle), age: 0 }
-        nextStreak = now + rand(15_000, 35_000)
-      }
-      if (streak) {
-        streak.age += dt
-        const k = streak.age / STREAK_LIFE
-        if (k >= 1) streak = null
-        else {
-          const travel = 650 * streak.age
-          const hx = streak.x + streak.dx * travel
-          const hy = streak.y + streak.dy * travel
-          const len = 110 * Math.min(1, k * 4)
-          const grad = ctx.createLinearGradient(hx, hy, hx - streak.dx * len, hy - streak.dy * len)
-          const fade = Math.sin(Math.PI * k)
-          grad.addColorStop(0, `rgba(255,255,255,${0.85 * fade * stars})`)
-          grad.addColorStop(1, 'rgba(255,255,255,0)')
-          ctx.strokeStyle = grad
-          ctx.lineWidth = 1.2
-          ctx.beginPath()
-          ctx.moveTo(hx, hy)
-          ctx.lineTo(hx - streak.dx * len, hy - streak.dy * len)
-          ctx.stroke()
-        }
-      }
-
-      // Rain: thin drops that splash off the bottom of the screen, and a
-      // puddle that fades in to one fixed size.
       const floor = h - 3
       const puddleW = Math.min(w * 0.34, 520)
       if (raining) {
         const need = dropTarget()
         if (drops.length < need) {
           const fill = now - started < 100
-          for (let i = 0; i < (fill ? need : 3) && drops.length < need; i++) drops.push(newDrop(fill))
+          for (let i = 0; i < (fill ? need : 6) && drops.length < need; i++) drops.push(newDrop(fill))
         }
       }
       puddle = Math.min(1, Math.max(0, puddle + (raining ? dt / 4 : -dt / 2)))
@@ -275,7 +226,7 @@ function WeatherCanvas({ scene, dark, stars, reduce }: { scene: Scene; dark: boo
         ctx.scale(puddleW, 6)
         const g = ctx.createRadialGradient(0, 0, 0, 0, 0, 1)
         const c = dark ? '203,213,225' : '100,116,139'
-        g.addColorStop(0, `rgba(${c},${0.2 * puddle})`)
+        g.addColorStop(0, `rgba(${c},${0.22 * puddle})`)
         g.addColorStop(1, `rgba(${c},0)`)
         ctx.fillStyle = g
         ctx.beginPath()
@@ -283,18 +234,37 @@ function WeatherCanvas({ scene, dark, stars, reduce }: { scene: Scene; dark: boo
         ctx.fill()
         ctx.restore()
       }
+
       if (drops.length) {
-        ctx.strokeStyle = dark ? 'rgba(203,213,225,0.32)' : 'rgba(71,85,105,0.3)'
+        ctx.strokeStyle = dark ? 'rgba(203,213,225,0.34)' : 'rgba(71,85,105,0.32)'
         ctx.lineWidth = 1
         ctx.beginPath()
+        const sh = shield
         for (let i = drops.length - 1; i >= 0; i--) {
           const d = drops[i]
+          const x0 = d.x
+          const y0 = d.y
           d.y += d.v * dt
           d.x += d.v * 0.08 * dt
-          if (d.y >= floor) {
-            for (let j = 0; j < 2; j++)
-              bits.push({ x: d.x, y: floor, vx: rand(-70, 70), vy: -rand(90, 170), age: 0 })
-            if (Math.abs(d.x - w / 2) < puddleW * 0.85) ripples.push({ x: d.x, age: 0 })
+          // A fast drop moves over 15px a frame, so test the whole path, not just where it ends.
+          let hit = false
+          if (sh && d.y >= sh.top && y0 <= sh.top + sh.h && d.x >= sh.left - 4 && x0 <= sh.left + sh.w + 4) {
+            const steps = Math.max(1, Math.ceil((d.y - y0) / 2))
+            for (let k = 1; k <= steps; k++) {
+              const px = x0 + ((d.x - x0) * k) / steps
+              const py = y0 + ((d.y - y0) * k) / steps
+              if (solidAt(sh, px, py)) {
+                hitName(sh, px, py)
+                hit = true
+                break
+              }
+            }
+          }
+          if (hit || d.y >= floor) {
+            if (!hit) {
+              for (let j = 0; j < 2; j++) bits.push({ x: d.x, y: floor, vx: rand(-70, 70), vy: -rand(90, 170), age: 0 })
+              if (Math.abs(d.x - w / 2) < puddleW * 0.85) ripples.push({ x: d.x, age: 0 })
+            }
             if (raining) drops[i] = newDrop(false)
             else drops.splice(i, 1)
             continue
@@ -304,16 +274,24 @@ function WeatherCanvas({ scene, dark, stars, reduce }: { scene: Scene; dark: boo
         }
         ctx.stroke()
       }
+
       if (bits.length) {
-        ctx.fillStyle = dark ? 'rgba(203,213,225,0.45)' : 'rgba(71,85,105,0.4)'
+        ctx.fillStyle = dark ? 'rgba(203,213,225,0.5)' : 'rgba(71,85,105,0.42)'
+        const sh = shield
         bits = bits.filter((b) => (b.age += dt) < SPLASH_LIFE)
         for (const b of bits) {
           b.vy += 1400 * dt
           b.x += b.vx * dt
           b.y = Math.min(floor, b.y + b.vy * dt)
+          // Pieces falling back onto a letter stop there instead of passing through it.
+          if (sh && b.vy > 0 && solidAt(sh, b.x, b.y)) {
+            b.age = SPLASH_LIFE
+            continue
+          }
           ctx.fillRect(b.x, b.y, 1.2, 1.2)
         }
       }
+
       if (ripples.length) {
         ripples = ripples.filter((r) => (r.age += dt) < RIPPLE_LIFE)
         ctx.lineWidth = 0.8
@@ -326,51 +304,51 @@ function WeatherCanvas({ scene, dark, stars, reduce }: { scene: Scene; dark: boo
         }
       }
 
-      // Lightning in a storm: a faint double flicker every 20 to 45 seconds.
-      if (scene === 'storm' && !reduce && now >= nextFlash) {
+      // The shine the rain leaves on the name, drying slowly so new hits keep catching the light.
+      const sh = shield
+      if (sh) {
+        const wc = sh.wet.getContext('2d')!
+        wc.setTransform(1, 0, 0, 1, 0, 0)
+        wc.globalCompositeOperation = 'destination-out'
+        wc.fillStyle = `rgba(0,0,0,${Math.min(1, DRY_RATE * dt)})`
+        wc.fillRect(0, 0, sh.wet.width, sh.wet.height)
+        const vc = sh.view.getContext('2d')!
+        if (wetDirty || raining) {
+          vc.setTransform(1, 0, 0, 1, 0, 0)
+          vc.globalCompositeOperation = 'source-over'
+          vc.clearRect(0, 0, sh.view.width, sh.view.height)
+          vc.drawImage(sh.wet, 0, 0)
+          vc.globalCompositeOperation = 'destination-in'
+          vc.drawImage(sh.shape, 0, 0)
+          vc.globalCompositeOperation = 'source-in'
+          vc.fillStyle = dark ? '#e2e8f0' : '#334155'
+          vc.fillRect(0, 0, sh.view.width, sh.view.height)
+          wetDirty = false
+        }
+        ctx.drawImage(sh.view, sh.left, sh.top, sh.w, sh.h)
+      }
+
+      // Lightning: a double flicker every 7 to 16 seconds.
+      if (!reduce && now >= nextFlash) {
         flashes = [
-          { at: now, a: dark ? 0.16 : 0.5 },
-          { at: now + 110, a: dark ? 0.1 : 0.3 },
+          { at: now, a: dark ? 0.26 : 0.55 },
+          { at: now + 110, a: dark ? 0.16 : 0.35 },
         ]
-        nextFlash = now + rand(20_000, 45_000)
+        nextFlash = now + rand(7_000, 16_000)
       }
       if (flashes.length) {
         let a = 0
-        for (const f of flashes) if (now >= f.at) a += f.a * Math.max(0, 1 - (now - f.at) / 160)
+        for (const f of flashes) if (now >= f.at) a += f.a * Math.max(0, 1 - (now - f.at) / 170)
         if (a > 0.003) {
           ctx.fillStyle = `rgba(255,255,255,${a})`
           ctx.fillRect(0, 0, w, h)
-        } else if (now > flashes[flashes.length - 1].at + 200) flashes = []
-      }
-
-      // Snow: small flakes drifting down and swaying.
-      if (snowing) {
-        const need = flakeTarget()
-        if (flakes.length < need) {
-          const fill = now - started < 100
-          for (let i = 0; i < (fill ? need : 2) && flakes.length < need; i++) flakes.push(newFlake(fill))
-        }
-      }
-      if (flakes.length) {
-        ctx.fillStyle = dark ? '#f1f5f9' : '#64748b'
-        for (let i = flakes.length - 1; i >= 0; i--) {
-          const f = flakes[i]
-          f.y += f.v * dt
-          if (f.y > h + 4) {
-            if (snowing) flakes[i] = newFlake(false)
-            else flakes.splice(i, 1)
-            continue
-          }
-          ctx.globalAlpha = f.a * (dark ? 0.8 : 0.45)
-          ctx.beginPath()
-          ctx.arc(f.x + Math.sin(t * f.freq + f.phase) * f.amp, f.y, f.r, 0, Math.PI * 2)
-          ctx.fill()
-        }
-        ctx.globalAlpha = 1
+        } else if (now > flashes[flashes.length - 1].at + 220) flashes = []
       }
     }
 
     resize()
+    // The page's font may arrive after the first frame; the name's shape has to use it.
+    document.fonts?.ready.then(() => (shield = buildShield()))
     started = performance.now()
     last = started
     window.addEventListener('resize', resize)
@@ -382,76 +360,4 @@ function WeatherCanvas({ scene, dark, stars, reduce }: { scene: Scene; dark: boo
   }, [])
 
   return <canvas ref={ref} className="absolute inset-0 size-full" />
-}
-
-const names: Record<Scene, string> = { clear: 'clear', clouds: 'cloudy', rain: 'rain', storm: 'rain', snow: 'snow' }
-
-function SceneIcon({ scene, className }: { scene: Scene; className?: string }) {
-  if (scene === 'clouds') return <Cloud aria-hidden="true" className={className} />
-  if (scene === 'rain') return <CloudRain aria-hidden="true" className={className} />
-  if (scene === 'storm') return <CloudLightning aria-hidden="true" className={className} />
-  if (scene === 'snow') return <CloudSnow aria-hidden="true" className={className} />
-  return (
-    <>
-      <Sun aria-hidden="true" className={cn(className, 'dark:hidden')} />
-      <Moon aria-hidden="true" className={cn(className, 'hidden dark:block')} />
-    </>
-  )
-}
-
-/**
- * One small button that cycles the sky: live weather where Puneet is, then
- * clear, clouds, rain and snow. A caption says which, and credits Open-Meteo.
- */
-export function WeatherPicker({
-  pick,
-  onPick,
-  live,
-  place,
-}: {
-  pick: WeatherPick
-  onPick: (pick: WeatherPick) => void
-  live: Scene | null
-  place: string
-}) {
-  const [flash, setFlash] = useState(false)
-  const timer = useRef<number>()
-  useEffect(() => () => window.clearTimeout(timer.current), [])
-
-  const scene = pick === 'live' ? (live ?? 'clear') : sceneFromPick(pick, 'clear')
-  const caption =
-    pick === 'live'
-      ? `Live weather in ${place}${live ? `: ${names[live]}` : ''}. Data by Open-Meteo.com`
-      : `Showing ${names[scene]}. Tap again for more`
-  const next = picks[(picks.indexOf(pick) + 1) % picks.length]
-
-  return (
-    <div className="group relative">
-      <button
-        type="button"
-        onClick={() => {
-          onPick(next)
-          setFlash(true)
-          window.clearTimeout(timer.current)
-          timer.current = window.setTimeout(() => setFlash(false), 2500)
-        }}
-        aria-label={`Weather: ${pick === 'live' ? `live in ${place}` : names[scene]}. Change the weather`}
-        className="relative my-0.5 flex h-11 w-11 cursor-pointer items-center justify-center transition-all hover:text-neutral-800 sm:m-1 sm:h-8 sm:w-8 dark:hover:text-neutral-200"
-      >
-        <SceneIcon scene={scene} className="h-4 w-4" />
-        {pick === 'live' && (
-          <span aria-hidden="true" className="absolute right-2 top-2 size-1 rounded-full bg-current sm:right-0.5 sm:top-0.5" />
-        )}
-      </button>
-      <p
-        aria-live="polite"
-        className={cn(
-          'pointer-events-none absolute left-1/2 top-full w-max max-w-[70vw] -translate-x-1/2 text-center text-xs text-muted-foreground transition-opacity duration-300 group-focus-within:opacity-100 group-hover:opacity-100',
-          flash ? 'opacity-100' : 'opacity-0',
-        )}
-      >
-        {caption}
-      </p>
-    </div>
-  )
 }
