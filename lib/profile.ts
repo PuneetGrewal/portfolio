@@ -5,6 +5,8 @@ export const profile = {
   employer: 'Math4Me',
   location: 'Vancouver, BC',
   timeZone: 'America/Vancouver',
+  // For the live weather on the landing page, to match location.
+  coords: { latitude: 49.2827, longitude: -123.1207 },
   links: {
     github: 'https://github.com/PuneetGrewal',
     resume: '/resume/Puneet_Grewal_Resume.pdf',
