@@ -136,6 +136,40 @@ const STREAK_LIFE = 0.9
 const BOLT_LIFE = 0.45
 /** When the first strike lands, after the page opens. */
 const REVEAL_AT = 1_500
+/** When the crow, shooting star or gust sets off in weather without a storm. */
+const SOFT_REVEAL_AT = 600
+const CROW_LIFE = 3.2
+const STAR_SPEED = 1_100
+const GUST_SPEED = 1_200
+
+const clamp01 = (n: number) => Math.min(1, Math.max(0, n))
+const easeInOut = (u: number) => 0.5 - Math.cos(Math.PI * u) / 2
+
+/** A crow seen from below as it climbs: body, head, fanned tail and two flapping wings. */
+function drawCrow(ctx: CanvasRenderingContext2D, x: number, y: number, s: number, phase: number, color: string) {
+  const flap = Math.sin(phase) * 6 * s
+  ctx.fillStyle = color
+  ctx.beginPath()
+  for (const side of [-1, 1]) {
+    ctx.moveTo(x, y - 2 * s)
+    ctx.quadraticCurveTo(x + side * 8 * s, y - 6 * s + flap * 0.5, x + side * 17 * s, y + flap)
+    ctx.quadraticCurveTo(x + side * 9 * s, y + 1 * s + flap * 0.3, x, y + 3 * s)
+  }
+  ctx.fill()
+  ctx.beginPath()
+  ctx.ellipse(x, y, 3.2 * s, 6.5 * s, 0, 0, Math.PI * 2)
+  ctx.arc(x, y - 7.5 * s, 2.6 * s, 0, Math.PI * 2)
+  ctx.fill()
+  ctx.beginPath()
+  ctx.moveTo(x - 1 * s, y - 9.5 * s)
+  ctx.lineTo(x, y - 12.5 * s)
+  ctx.lineTo(x + 1 * s, y - 9.5 * s)
+  ctx.moveTo(x - 2 * s, y + 5 * s)
+  ctx.lineTo(x - 4 * s, y + 11 * s)
+  ctx.lineTo(x + 4 * s, y + 11 * s)
+  ctx.lineTo(x + 2 * s, y + 5 * s)
+  ctx.fill()
+}
 
 /** A jagged bolt from above the screen down to (x, y), with a branch or two. */
 function makeBolt(x: number, y: number, at: number): Bolt {
@@ -256,6 +290,11 @@ function StormCanvas({ scene, dark, stars, reduce }: { scene: Scene; dark: boole
     let streak: Streak | null = null
     let bolt: Bolt | null = null
     let revealed = false
+    // The name only stops rain once it is fully showing.
+    let solid = false
+    let reveal: { kind: 'crow' | 'star' | 'gust'; at: number; x: number; y: number } | null = null
+    let gustFront = -Infinity
+    let nameEl: HTMLElement | null = null
     let shield: Shield | null = null
     let puddle = 0
     let started = performance.now()
@@ -328,18 +367,29 @@ function StormCanvas({ scene, dark, stars, reduce }: { scene: Scene; dark: boole
       const snowing = scene === 'snow' && !reduce
       ctx.clearRect(0, 0, w, h)
 
-      // A second and a half in, the name appears: struck by lightning in a
-      // storm, a plain fade in other weather, at once with reduced motion.
-      if (!revealed && (reduce || now - started >= REVEAL_AT)) {
-        const el = document.querySelector<HTMLElement>('[data-rain-name]')
+      // The name appears once: struck by lightning in a storm, swept in by a
+      // gust in snow, uncovered by a climbing crow by day or a shooting star
+      // at night, and shown at once with reduced motion.
+      const wait = scene === 'storm' ? REVEAL_AT : SOFT_REVEAL_AT
+      if (!revealed && (reduce || now - started >= wait)) {
+        nameEl = document.querySelector<HTMLElement>('[data-rain-name]')
+        const el = nameEl
+        const sh = shield
         if (el) {
           revealed = true
-          if (reduce) el.dataset.lit = 'still'
-          else if (scene === 'storm') {
-            const sh = shield
-            strike(now, dark, sh ? sh.left + sh.w * rand(0.3, 0.7) : w / 2, sh ? sh.top + 10 : h / 2)
+          if (reduce || !sh) {
+            el.dataset.lit = 'still'
+            solid = true
+          } else if (scene === 'storm') {
+            strike(now, dark, sh.left + sh.w * rand(0.3, 0.7), sh.top + 10)
             el.dataset.lit = 'strike'
-          } else el.dataset.lit = 'fade'
+            solid = true
+          } else {
+            const kind = scene === 'snow' ? 'gust' : dark ? 'star' : 'crow'
+            reveal = { kind, at: now, x: sh.left + sh.w / 2, y: sh.top + sh.h / 2 }
+            el.style.setProperty('--reveal', '0')
+            el.dataset.lit = kind
+          }
         }
       }
 
@@ -422,8 +472,8 @@ function StormCanvas({ scene, dark, stars, reduce }: { scene: Scene; dark: boole
         ctx.strokeStyle = dark ? 'rgba(203,213,225,0.34)' : 'rgba(71,85,105,0.32)'
         ctx.lineWidth = 1
         ctx.beginPath()
-        // Until the strike the name isn't there, so the rain falls straight through.
-        const sh = revealed ? shield : null
+        // Until the name shows, the rain falls straight through where it will be.
+        const sh = solid ? shield : null
         for (let i = drops.length - 1; i >= 0; i--) {
           const d = drops[i]
           const x0 = d.x
@@ -461,7 +511,7 @@ function StormCanvas({ scene, dark, stars, reduce }: { scene: Scene; dark: boole
 
       if (bits.length) {
         ctx.fillStyle = dark ? 'rgba(203,213,225,0.5)' : 'rgba(71,85,105,0.42)'
-        const sh = revealed ? shield : null
+        const sh = solid ? shield : null
         bits = bits.filter((b) => (b.age += dt) < SPLASH_LIFE)
         for (const b of bits) {
           b.vy += 1400 * dt
@@ -501,8 +551,11 @@ function StormCanvas({ scene, dark, stars, reduce }: { scene: Scene; dark: boole
         for (let i = flakes.length - 1; i >= 0; i--) {
           const f = flakes[i]
           f.y += f.v * dt
+          // The gust shoves the flakes it passes, then lets them settle.
+          const behind = gustFront - f.x
+          if (behind > 0 && behind < 500) f.x += 700 * (1 - behind / 500) * dt
           const fx = f.x + Math.sin(t * f.freq + f.phase) * f.amp
-          if (f.y > h + 4 || (revealed && shield && solidAt(shield, fx, f.y))) {
+          if (f.y > h + 4 || (solid && shield && solidAt(shield, fx, f.y))) {
             if (snowing) flakes[i] = newFlake(false)
             else flakes.splice(i, 1)
             continue
@@ -513,6 +566,60 @@ function StormCanvas({ scene, dark, stars, reduce }: { scene: Scene; dark: boole
           ctx.fill()
         }
         ctx.globalAlpha = 1
+      }
+
+      if (reveal && nameEl) {
+        const k = (now - reveal.at) / 1000
+        const sh = shield
+        let p = 0
+        let done = false
+        if (reveal.kind === 'crow') {
+          // Up from below the screen, growing as it comes closer, and off the top.
+          const u = k / CROW_LIFE
+          const y = h + 40 - (h + 160) * easeInOut(clamp01(u))
+          const x = reveal.x - w * 0.05 + Math.sin(u * Math.PI * 1.3) * w * 0.07
+          drawCrow(ctx, x, y, 0.45 + 1.7 * clamp01(u), t * 13, 'rgba(17,24,39,0.85)')
+          p = sh ? clamp01((sh.top + sh.h - y) / sh.h) : clamp01(u * 2)
+          done = u >= 1
+        } else if (reveal.kind === 'star') {
+          // In from the left, just above the name, dipping as it crosses.
+          const angle = 0.12
+          const sx = (sh?.left ?? 0) - 260
+          const sy = reveal.y - 34 - 260 * Math.tan(angle)
+          const travel = STAR_SPEED * k
+          const hx = sx + Math.cos(angle) * travel
+          const hy = sy + Math.sin(angle) * travel
+          const len = Math.min(190, travel)
+          const fade = clamp01((w + 200 - hx) / 300)
+          const grad = ctx.createLinearGradient(hx, hy, hx - Math.cos(angle) * len, hy - Math.sin(angle) * len)
+          grad.addColorStop(0, `rgba(255,255,255,${0.95 * fade})`)
+          grad.addColorStop(1, 'rgba(255,255,255,0)')
+          ctx.strokeStyle = grad
+          ctx.lineWidth = 1.6
+          ctx.beginPath()
+          ctx.moveTo(hx, hy)
+          ctx.lineTo(hx - Math.cos(angle) * len, hy - Math.sin(angle) * len)
+          ctx.stroke()
+          ctx.fillStyle = `rgba(255,255,255,${fade})`
+          ctx.beginPath()
+          ctx.arc(hx, hy, 1.8, 0, Math.PI * 2)
+          ctx.fill()
+          p = sh ? clamp01((hx - sh.left) / sh.w) : 1
+          done = hx > w + 200
+        } else {
+          gustFront = (sh?.left ?? 0) - 250 + GUST_SPEED * k
+          p = sh ? clamp01((gustFront - sh.left) / sh.w) : 1
+          done = gustFront > w + 500
+          if (done) gustFront = -Infinity
+        }
+        nameEl.style.setProperty('--reveal', p.toFixed(3))
+        if (p >= 1) solid = true
+        if (done) {
+          nameEl.dataset.lit = 'still'
+          nameEl.style.removeProperty('--reveal')
+          solid = true
+          reveal = null
+        }
       }
 
       // Lightning in a storm every 7 to 16 seconds, a visible bolt about half the time.

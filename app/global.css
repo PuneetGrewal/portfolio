@@ -418,12 +418,32 @@ table {
   to { opacity: 1; filter: blur(0); }
 }
 .rain-name {
+  display: inline-block;
   opacity: 0;
   animation: name-fallback 0.6s ease-out 4s forwards;
 }
 .rain-name[data-lit='strike'] { animation: name-strike 1.6s ease-out forwards; }
 .rain-name[data-lit='fade'] { animation: name-fade 1.2s ease-out forwards; }
 .rain-name[data-lit='still'] { opacity: 1; animation: none; }
+/* A crow climbing past uncovers the name from the bottom up; a shooting star
+   or a gust uncovers it from left to right. The script moves --reveal from 0 to 1. */
+.rain-name[data-lit='crow'],
+.rain-name[data-lit='star'],
+.rain-name[data-lit='gust'] {
+  opacity: 1;
+  animation: none;
+  --edge-a: calc(var(--reveal, 0) * 130% - 30%);
+  --edge-b: calc(var(--reveal, 0) * 130%);
+}
+.rain-name[data-lit='crow'] {
+  -webkit-mask-image: linear-gradient(to top, #000 var(--edge-a), transparent var(--edge-b));
+  mask-image: linear-gradient(to top, #000 var(--edge-a), transparent var(--edge-b));
+}
+.rain-name[data-lit='star'],
+.rain-name[data-lit='gust'] {
+  -webkit-mask-image: linear-gradient(to right, #000 var(--edge-a), transparent var(--edge-b));
+  mask-image: linear-gradient(to right, #000 var(--edge-a), transparent var(--edge-b));
+}
 @media (prefers-reduced-motion: reduce) {
   .rain-name { opacity: 1; animation: none; }
 }
