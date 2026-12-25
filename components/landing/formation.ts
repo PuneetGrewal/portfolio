@@ -33,8 +33,11 @@ export type Formation = {
   end: number
   /** The shooting star's path, for stardust. */
   star?: { x0: number; y0: number; angle: number; speed: number }
-  /** Where the lightning lands, for spark. */
-  hit?: { x: number; y: number }
+  /** Where and when each bolt lands, for spark, in seconds after `at`. */
+  strikes: { x: number; y: number; t: number; fired: boolean }[]
+  /** The name's shape, for spark, which lights the letters themselves rather than points. */
+  sheet?: Sheet
+  tint?: { dark: boolean; canvas: HTMLCanvasElement }
   /** Set once the real text has started to take over. */
   handedOver: boolean
   /** Petals the wind carries past the name and off the right of the screen, after it forms. */
@@ -44,6 +47,8 @@ export type Formation = {
   /** Seconds after `at` when the last stray has left the screen. */
   straysEnd: number
 }
+
+export type Sheet = { canvas: HTMLCanvasElement; left: number; top: number; w: number; h: number; dpr: number }
 
 type Gust = { y: number; delay: number; speed: number; len: number; amp: number; freq: number; phase: number }
 
@@ -55,7 +60,6 @@ const easeOut = (u: number) => 1 - Math.pow(1 - u, 3)
 const HOLD = 0.15
 const HANDOVER = 0.7
 const STAR_SPEED = 1_300
-const SPARK_SPEED = 450
 
 /** Points spread evenly over the letters, read from the name's shape. */
 export function sampleTargets(
@@ -86,11 +90,12 @@ export function makeFormation(
   at: number,
   view: { w: number; h: number },
   name: { left: number; top: number; w: number; h: number },
+  sheet?: Sheet,
 ): Formation {
   const { w, h } = view
   // Bigger letters get bigger points.
   const scale = Math.min(1.5, Math.max(0.7, name.h / 60))
-  const f: Formation = { kind, at, parts: [], end: 0, handedOver: false, strays: [], gusts: [], straysEnd: 0 }
+  const f: Formation = { kind, at, parts: [], end: 0, handedOver: false, strays: [], gusts: [], straysEnd: 0, strikes: [], sheet }
 
   if (kind === 'stardust') {
     const angle = 0.1
@@ -99,11 +104,19 @@ export function makeFormation(
     f.star = { x0, y0, angle, speed: STAR_SPEED }
   }
   if (kind === 'spark') {
-    // Strike the top of a letter near the middle of the name.
-    const near = targets.filter(([x]) => Math.abs(x - (name.left + name.w * rand(0.35, 0.65))) < name.w * 0.08)
-    const pool = near.length ? near : targets
-    const top = pool.reduce((a, b) => (b[1] < a[1] ? b : a), pool[0] ?? [name.left + name.w / 2, name.top])
-    f.hit = { x: top[0], y: top[1] }
+    // Five bolts in quick succession, each landing on a different part of the
+    // name, so between them they light every letter.
+    const spots = [0.1, 0.3, 0.5, 0.7, 0.9].sort(() => Math.random() - 0.5)
+    let time = 0
+    for (const spot of spots) {
+      const x = name.left + name.w * (spot + rand(-0.05, 0.05))
+      const near = targets.filter(([tx]) => Math.abs(tx - x) < name.w * 0.05)
+      const y = near.length ? near.reduce((a, b) => (b[1] < a[1] ? b : a))[1] : name.top
+      f.strikes.push({ x, y, t: time, fired: false })
+      time += rand(0.16, 0.28)
+    }
+    f.end = time + 0.4
+    return f
   }
 
   for (const [tx, ty] of targets) {
@@ -115,8 +128,8 @@ export function makeFormation(
       p.sy = ty + rand(-170, 170)
       p.cx = (p.sx + tx) / 2 + rand(-60, 120)
       p.cy = ty + rand(-140, 140)
-      p.delay = rand(0, 0.6) + ((tx - name.left) / Math.max(1, name.w)) * 1
-      p.dur = rand(2, 2.8)
+      p.delay = rand(0, 0.35) + ((tx - name.left) / Math.max(1, name.w)) * 0.6
+      p.dur = rand(1.3, 1.8)
       p.size = rand(1.2, 2.1) * scale
       p.rot = rand(0, Math.PI * 2)
       p.spin = rand(4, 9) * (Math.random() < 0.5 ? -1 : 1)
@@ -156,12 +169,6 @@ export function makeFormation(
       p.dur = rand(2, 2.8)
       p.size = rand(1, 1.8) * scale
       p.amp = rand(10, 30)
-    } else {
-      // Lit where it is, as the charge spreads out from the strike.
-      const hit = f.hit!
-      p.delay = 0.08 + Math.hypot(tx - hit.x, ty - hit.y) / SPARK_SPEED + rand(0, 0.04)
-      p.dur = 0.4
-      p.size = rand(0.9, 1.5) * scale
     }
     f.end = Math.max(f.end, p.delay + p.dur)
     f.parts.push(p)
@@ -177,7 +184,7 @@ export function makeFormation(
       f.gusts.push({
         y: mid + rand(-200, 200),
         delay: rand(-0.3, last * 0.6),
-        speed: rand(850, 1_150),
+        speed: rand(1_150, 1_500),
         len: rand(180, 340),
         amp: rand(6, 18),
         freq: rand(0.008, 0.016),
@@ -187,7 +194,7 @@ export function makeFormation(
     for (let i = 0; i < 120; i++) {
       const side = Math.random() < 0.5 ? -1 : 1
       const y = mid + side * rand(name.h * 0.8, 230)
-      const dur = rand(3.4, 4.6)
+      const dur = rand(2.2, 3)
       const p: Part = {
         tx: w + rand(60, 300),
         ty: y + rand(-80, 80),
@@ -196,7 +203,7 @@ export function makeFormation(
         cx: w * rand(0.35, 0.65),
         cy: y + rand(-90, 90),
         // Same start window as the petals that land, so it is all one wave.
-        delay: rand(0, 1.6),
+        delay: rand(0, 1),
         dur,
         size: rand(1.2, 2.2) * scale,
         rot: rand(0, Math.PI * 2),
@@ -260,28 +267,49 @@ export function drawFormation(
     }
   }
 
-  if (f.kind === 'spark') {
-    // A soft blue glow under each lit point, then the white points over it.
-    ctx.fillStyle = `rgba(150,185,255,${0.3 * fade})`
-    ctx.beginPath()
-    for (const p of f.parts) {
-      const a = k - p.delay
-      if (a < 0) continue
-      const glow = a < 0.08 ? 1 : Math.exp(-(a - 0.08) * 5)
-      if (glow < 0.05) continue
-      const r = p.size * (1.5 + 2.5 * glow)
-      ctx.rect(p.tx - r, p.ty - r, r * 2, r * 2)
+  if (f.kind === 'spark' && f.sheet) {
+    // The letters themselves light up where each bolt lands, flicker, and stay
+    // faintly charged; a last flash lights the whole name before the text settles.
+    const S = f.sheet
+    if (!f.tint || f.tint.dark !== dark) {
+      const c = document.createElement('canvas')
+      c.width = S.canvas.width
+      c.height = S.canvas.height
+      const cc = c.getContext('2d')!
+      cc.drawImage(S.canvas, 0, 0)
+      cc.globalCompositeOperation = 'source-in'
+      cc.fillStyle = dark ? '#ffffff' : '#1e293b'
+      cc.fillRect(0, 0, c.width, c.height)
+      f.tint = { dark, canvas: c }
     }
-    ctx.fill()
-    ctx.fillStyle = dark ? `rgba(255,255,255,${0.95 * fade})` : `rgba(30,41,59,${0.95 * fade})`
-    ctx.beginPath()
-    for (const p of f.parts) {
-      const a = k - p.delay
-      if (a < 0) continue
-      const jit = 2.5 * Math.exp(-a * 9)
-      ctx.rect(p.tx + (Math.random() - 0.5) * jit - p.size / 2, p.ty + (Math.random() - 0.5) * jit - p.size / 2, p.size, p.size)
+    const reach = S.w * 0.3
+    const flashAt = f.end - 0.3
+    const slices = 40
+    const sw = S.canvas.width / slices
+    ctx.save()
+    ctx.shadowColor = 'rgba(150,185,255,0.95)'
+    for (let i = 0; i < slices; i++) {
+      const cx = S.left + ((i + 0.5) / slices) * S.w
+      let b = 0
+      for (const s of f.strikes) {
+        const a = k - s.t
+        if (a < 0) continue
+        const near = clamp01(1 - Math.abs(cx - s.x) / reach)
+        if (!near) continue
+        const pulse = a < 0.06 ? 1 : a < 0.3 ? (Math.sin(a * 70 + s.x) > 0 ? 0.9 : 0.15) : 0.4
+        b = Math.max(b, pulse * near)
+      }
+      if (k >= flashAt) {
+        const a = k - flashAt
+        b = Math.max(b, a < 0.08 ? 1 : 0.6 + 0.4 * Math.exp(-(a - 0.08) * 6))
+      }
+      b = Math.min(1, b) * fade
+      if (b < 0.02) continue
+      ctx.globalAlpha = b
+      ctx.shadowBlur = 6 + 20 * b
+      ctx.drawImage(f.tint.canvas, i * sw, 0, sw, S.canvas.height, S.left + (i * sw) / S.dpr, S.top, sw / S.dpr, S.canvas.height / S.dpr)
     }
-    ctx.fill()
+    ctx.restore()
     return k >= f.end + HOLD ? 'handover' : 'forming'
   }
 

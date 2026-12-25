@@ -257,7 +257,7 @@ function StormCanvas({ scene, dark, stars, reduce }: { scene: Scene; dark: boole
     let starList: Star[] = []
     let flakes: Flake[] = []
     let streak: Streak | null = null
-    let bolt: Bolt | null = null
+    let bolts: Bolt[] = []
     let revealed = false
     // The name only stops rain once it is fully showing.
     let solid = false
@@ -304,12 +304,12 @@ function StormCanvas({ scene, dark, stars, reduce }: { scene: Scene; dark: boole
       freq: rand(0.3, 0.8),
     })
 
-    const strike = (now: number, dark: boolean, x: number, y: number) => {
-      bolt = makeBolt(x, y, now)
+    const strike = (now: number, dark: boolean, x: number, y: number, power = 1) => {
+      bolts.push(makeBolt(x, y, now))
       flashes = [
-        { at: now, a: dark ? 0.34 : 0.6 },
-        { at: now + 90, a: dark ? 0.2 : 0.38 },
-        { at: now + 210, a: dark ? 0.12 : 0.25 },
+        { at: now, a: (dark ? 0.34 : 0.6) * power },
+        { at: now + 90, a: (dark ? 0.2 : 0.38) * power },
+        { at: now + 210, a: (dark ? 0.12 : 0.25) * power },
       ]
     }
 
@@ -351,8 +351,14 @@ function StormCanvas({ scene, dark, stars, reduce }: { scene: Scene; dark: boole
           } else {
             const kind: FormKind = scene === 'storm' ? 'spark' : scene === 'snow' ? 'snow' : dark ? 'stardust' : 'petals'
             const targets = sampleTargets(sh.alpha, sh.shape.width, sh.shape.height, sh.dpr, sh.left, sh.top, w < 640 ? 1_400 : 2_600)
-            formation = makeFormation(kind, targets, now, { w, h }, { left: sh.left + 10, top: sh.top + 10, w: sh.w - 20, h: sh.h - 20 })
-            if (kind === 'spark' && formation.hit) strike(now, dark, formation.hit.x, formation.hit.y)
+            formation = makeFormation(kind, targets, now, { w, h }, { left: sh.left + 10, top: sh.top + 10, w: sh.w - 20, h: sh.h - 20 }, {
+              canvas: sh.shape,
+              left: sh.left,
+              top: sh.top,
+              w: sh.w,
+              h: sh.h,
+              dpr: sh.dpr,
+            })
             el.dataset.lit = 'forming'
           }
         }
@@ -531,6 +537,13 @@ function StormCanvas({ scene, dark, stars, reduce }: { scene: Scene; dark: boole
       }
 
       if (formation && nameEl) {
+        // Fire each of the formation's bolts as its moment comes; the last one hits hardest.
+        const fk = (now - formation.at) / 1000
+        formation.strikes.forEach((s, i, all) => {
+          if (s.fired || fk < s.t) return
+          s.fired = true
+          strike(now, props.current.dark, s.x, s.y, i === all.length - 1 ? 1 : 0.6)
+        })
         const state = drawFormation(ctx, formation, now, props.current.dark, { w, h })
         // Once every point is in place the crisp text fades in over them, and the rain starts to hit it.
         if (state !== 'forming' && !formation.handedOver) {
@@ -551,36 +564,34 @@ function StormCanvas({ scene, dark, stars, reduce }: { scene: Scene; dark: boole
           ]
         nextFlash = now + rand(7_000, 16_000)
       }
-      if (bolt) {
+      bolts = bolts.filter((b) => (now - b.at) / 1000 < BOLT_LIFE)
+      for (const bolt of bolts) {
         const k = (now - bolt.at) / 1000 / BOLT_LIFE
-        if (k >= 1) bolt = null
-        else {
-          // Bright, then a flicker, then gone.
-          const a = (k < 0.15 ? 1 : k < 0.3 ? 0.35 : 0.9) * (1 - k)
-          ctx.save()
-          ctx.strokeStyle = `rgba(255,255,255,${a})`
-          ctx.shadowColor = dark ? 'rgba(200,215,255,0.9)' : 'rgba(120,140,190,0.9)'
-          ctx.shadowBlur = 14
-          ctx.lineJoin = 'round'
-          ctx.lineWidth = 2
+        // Bright, then a flicker, then gone.
+        const a = (k < 0.15 ? 1 : k < 0.3 ? 0.35 : 0.9) * (1 - k)
+        ctx.save()
+        ctx.strokeStyle = `rgba(255,255,255,${a})`
+        ctx.shadowColor = dark ? 'rgba(200,215,255,0.9)' : 'rgba(120,140,190,0.9)'
+        ctx.shadowBlur = 14
+        ctx.lineJoin = 'round'
+        ctx.lineWidth = 2
+        ctx.beginPath()
+        bolt.points.forEach(([x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)))
+        ctx.stroke()
+        ctx.lineWidth = 1
+        for (const arm of bolt.branches) {
+          ctx.beginPath()
+          arm.forEach(([x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)))
+          ctx.stroke()
+        }
+        ctx.restore()
+        if (!dark) {
+          // On a light page a white bolt barely shows, so give it a dark core.
+          ctx.strokeStyle = `rgba(51,65,85,${a * 0.8})`
+          ctx.lineWidth = 1
           ctx.beginPath()
           bolt.points.forEach(([x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)))
           ctx.stroke()
-          ctx.lineWidth = 1
-          for (const arm of bolt.branches) {
-            ctx.beginPath()
-            arm.forEach(([x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)))
-            ctx.stroke()
-          }
-          ctx.restore()
-          if (!dark) {
-            // On a light page a white bolt barely shows, so give it a dark core.
-            ctx.strokeStyle = `rgba(51,65,85,${a * 0.8})`
-            ctx.lineWidth = 1
-            ctx.beginPath()
-            bolt.points.forEach(([x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)))
-            ctx.stroke()
-          }
         }
       }
       if (flashes.length) {
