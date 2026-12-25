@@ -63,6 +63,44 @@ const tickBorder = {
   'right-bottom': 'border-b border-r',
 } as const
 
+/**
+ * A thin diagonal line just inside each corner tick, with a short bar that
+ * slides along it toward the corner, a hint that the corner opens. It follows
+ * the scroll hint on manraj.me: a 1px dim track with a brighter bar running
+ * along it and clipped at its ends. It fades once the corner peeks, is hovered,
+ * is focused or is open, since by then it has done its job.
+ */
+const hintSpot = {
+  'left-top': 'left-[38px] top-[41px] sm:left-[46px] sm:top-[49px]',
+  'right-top': 'right-[38px] top-[41px] sm:right-[46px] sm:top-[49px]',
+  'left-bottom': 'left-[38px] bottom-[41px] sm:left-[46px] sm:bottom-[49px]',
+  'right-bottom': 'right-[38px] bottom-[41px] sm:right-[46px] sm:bottom-[49px]',
+} as const
+/** Turns a line that runs down from its anchor so it runs inward, away from the corner. */
+const hintTurn = {
+  'left-top': '-rotate-45',
+  'right-top': 'rotate-45',
+  'left-bottom': '-rotate-[135deg]',
+  'right-bottom': 'rotate-[135deg]',
+} as const
+
+function CornerHint({ x, y }: { x: 'left' | 'right'; y: 'top' | 'bottom' }) {
+  const key = `${x}-${y}` as const
+  return (
+    <span
+      aria-hidden="true"
+      className={cn(
+        'pointer-events-none absolute size-0 transition-opacity duration-300 group-hover:opacity-0 group-focus-visible:opacity-0 group-aria-expanded:opacity-0 group-data-[peek=true]:opacity-0',
+        hintSpot[key],
+      )}
+    >
+      <span className={cn('corner-hint absolute left-0 top-0 block h-8 w-px origin-top overflow-hidden', hintTurn[key])}>
+        <span className="corner-hint-bar block h-[45%] w-full bg-current" />
+      </span>
+    </span>
+  )
+}
+
 /** For panels opened by tap, click or keyboard: room left at the opposite corner for the X. */
 const X_ROOM = 190
 const X_ROOM_PHONE = 230
@@ -438,6 +476,7 @@ export function Landing(props: LandingProps) {
             )}
           />
           <span className="group-focus-visible:underline group-focus-visible:underline-offset-4">{corner.label}</span>
+          <CornerHint x={corner.x} y={corner.y} />
         </button>
       ))}
 

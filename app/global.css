@@ -423,3 +423,23 @@ table {
 @media (prefers-reduced-motion: reduce) {
   .note-app-icon { transition: none; }
 }
+
+/* Corner hints on the landing page. The track runs from the corner (top of the
+   element) inward (bottom), so the bar travels from bottom to top: toward the corner. */
+.corner-hint {
+  background: color-mix(in srgb, currentColor 30%, transparent);
+}
+.corner-hint-bar {
+  transform: translateY(230%);
+  animation: corner-hint 2.4s cubic-bezier(0.65, 0, 0.35, 1) infinite;
+}
+@keyframes corner-hint {
+  0% { transform: translateY(230%); }
+  75%, 100% { transform: translateY(-100%); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .corner-hint-bar {
+    animation: none;
+    transform: none;
+  }
+}
