@@ -12,8 +12,8 @@ import { cn } from '@/lib/utils'
 export type Scene = 'clear' | 'clouds' | 'rain' | 'storm' | 'snow'
 export type WeatherPick = 'storm' | 'clear' | 'snow' | 'live'
 
-const picks: WeatherPick[] = ['storm', 'clear', 'snow', 'live']
-const PICK_KEY = 'weather-pick-v2'
+const picks: WeatherPick[] = ['live', 'storm', 'clear', 'snow']
+const PICK_KEY = 'weather-pick-v3'
 
 /** WMO weather codes, as Open-Meteo reports them, to a scene. */
 export function sceneFromCode(code: number | null): Scene {
@@ -29,7 +29,7 @@ export function sceneFromPick(pick: WeatherPick, live: Scene | null): Scene {
   return pick === 'live' ? (live ?? 'clear') : pick
 }
 
-/** The current weather where Puneet is, refreshed every 15 minutes. Only fetched once someone picks live. */
+/** The current weather where Puneet is, refreshed every 15 minutes, while live is picked. */
 export function useLiveWeather(enabled: boolean) {
   const [scene, setScene] = useState<Scene | null>(null)
   useEffect(() => {
@@ -50,9 +50,9 @@ export function useLiveWeather(enabled: boolean) {
   return scene
 }
 
-/** The visitor's weather pick, kept for the rest of their visit. A storm until they change it. */
+/** The visitor's weather pick, kept for the rest of their visit. Live Vancouver weather until they change it. */
 export function useWeatherPick() {
-  const [pick, setPick] = useState<WeatherPick>('storm')
+  const [pick, setPick] = useState<WeatherPick>('live')
   useEffect(() => {
     try {
       const saved = sessionStorage.getItem(PICK_KEY) as WeatherPick | null
@@ -79,7 +79,7 @@ function useDark() {
  * top of the page; in dark mode the page stays one flat shade, so no band
  * shows where a tint ends.
  */
-export function Sky({ timeZone, scene, reduce }: { timeZone: string; scene: Scene; reduce: boolean }) {
+export function Sky({ timeZone, scene, ready, reduce }: { timeZone: string; scene: Scene; ready: boolean; reduce: boolean }) {
   const dark = useDark()
   const [light, setLight] = useState<ReturnType<typeof daylight> | null>(null)
 
@@ -116,7 +116,7 @@ export function Sky({ timeZone, scene, reduce }: { timeZone: string; scene: Scen
           style={{ opacity }}
         />
       ))}
-      <StormCanvas scene={scene} dark={dark} stars={stars} reduce={reduce} />
+      <StormCanvas scene={scene} ready={ready} dark={dark} stars={stars} reduce={reduce} />
     </div>
   )
 }
@@ -238,10 +238,23 @@ function solidAt(sh: Shield, x: number, y: number) {
  * puddle, lightning, and for other picks stars or snow, on one canvas. The
  * first strike of a storm lands on the name and reveals it.
  */
-function StormCanvas({ scene, dark, stars, reduce }: { scene: Scene; dark: boolean; stars: number; reduce: boolean }) {
+function StormCanvas({
+  scene,
+  ready,
+  dark,
+  stars,
+  reduce,
+}: {
+  scene: Scene
+  /** False while the live weather is still loading, so the name forms from the right weather. */
+  ready: boolean
+  dark: boolean
+  stars: number
+  reduce: boolean
+}) {
   const ref = useRef<HTMLCanvasElement>(null)
-  const props = useRef({ scene, dark, stars, reduce })
-  props.current = { scene, dark, stars, reduce }
+  const props = useRef({ scene, ready, dark, stars, reduce })
+  props.current = { scene, ready, dark, stars, reduce }
 
   useEffect(() => {
     const canvas = ref.current
@@ -330,7 +343,7 @@ function StormCanvas({ scene, dark, stars, reduce }: { scene: Scene; dark: boole
       const dt = Math.min((now - last) / 1000, 0.05)
       last = now
       const t = now / 1000
-      const { scene, dark, stars, reduce } = props.current
+      const { scene, ready, dark, stars, reduce } = props.current
       const raining = (scene === 'rain' || scene === 'storm') && !reduce
       const snowing = scene === 'snow' && !reduce
       ctx.clearRect(0, 0, w, h)
@@ -338,8 +351,11 @@ function StormCanvas({ scene, dark, stars, reduce }: { scene: Scene; dark: boole
       // The name forms once, out of the weather: lightning running through the
       // letters in a storm, snowflakes in snow, petals on a gust of wind by day and stardust at
       // night. With reduced motion it is simply there.
-      const wait = scene === 'storm' ? REVEAL_AT : SOFT_REVEAL_AT
-      if (!revealed && (reduce || now - started >= wait)) {
+      // Rain in Vancouver gets the lightning too. While the live weather loads, wait, up to 2.5s.
+      const stormy = scene === 'storm' || scene === 'rain'
+      const wait = stormy ? REVEAL_AT : SOFT_REVEAL_AT
+      const waited = now - started >= 2_500
+      if (!revealed && (reduce || (now - started >= wait && (ready || waited)))) {
         nameEl = document.querySelector<HTMLElement>('[data-rain-name]')
         const el = nameEl
         const sh = shield
@@ -349,7 +365,7 @@ function StormCanvas({ scene, dark, stars, reduce }: { scene: Scene; dark: boole
             el.dataset.lit = 'still'
             solid = true
           } else {
-            const kind: FormKind = scene === 'storm' ? 'spark' : scene === 'snow' ? 'snow' : dark ? 'stardust' : 'petals'
+            const kind: FormKind = stormy ? 'spark' : scene === 'snow' ? 'snow' : dark ? 'stardust' : 'petals'
             const targets = sampleTargets(sh.alpha, sh.shape.width, sh.shape.height, sh.dpr, sh.left, sh.top, w < 640 ? 1_400 : 2_600)
             formation = makeFormation(kind, targets, now, { w, h }, { left: sh.left + 10, top: sh.top + 10, w: sh.w - 20, h: sh.h - 20 }, {
               canvas: sh.shape,

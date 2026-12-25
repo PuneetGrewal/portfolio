@@ -405,7 +405,7 @@ export function Landing(props: LandingProps) {
 
   return (
     <div className="relative flex min-h-dvh flex-col items-center justify-center px-6 text-[15px] leading-relaxed">
-      <Sky timeZone={profile.timeZone} scene={sceneFromPick(pick, live)} reduce={reduce} />
+      <Sky timeZone={profile.timeZone} scene={sceneFromPick(pick, live)} ready={pick !== 'live' || live !== null} reduce={reduce} />
 
       <div className="relative z-[1] text-center">
         {/* The weather forms this name out of points as the page opens, and the rain bounces off it. */}
