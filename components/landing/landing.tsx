@@ -409,7 +409,7 @@ export function Landing(props: LandingProps) {
 
       <div className="relative z-[1] text-center">
         {/* The rain bounces off this name, and the first lightning strike reveals it. */}
-        <h1 className="mb-3 whitespace-nowrap text-4xl font-semibold leading-none sm:text-7xl">
+        <h1 className="mb-1.5 whitespace-nowrap text-[22px] font-semibold leading-none">
           <span data-rain-name className="rain-name">
             {profile.name}
           </span>

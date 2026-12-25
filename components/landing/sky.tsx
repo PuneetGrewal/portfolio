@@ -128,6 +128,7 @@ type Ripple = { x: number; age: number }
 type Star = { x: number; y: number; r: number; a: number; speed: number; phase: number }
 type Streak = { x: number; y: number; dx: number; dy: number; age: number }
 type Flake = { x: number; y: number; r: number; v: number; a: number; phase: number; amp: number; freq: number }
+type Petal = { x: number; y: number; vx: number; size: number; rot: number; spin: number; phase: number; amp: number; freq: number; light: boolean }
 type Bolt = { points: [number, number][]; branches: [number, number][][]; at: number }
 
 const SPLASH_LIFE = 0.35
@@ -136,39 +137,24 @@ const STREAK_LIFE = 0.9
 const BOLT_LIFE = 0.45
 /** When the first strike lands, after the page opens. */
 const REVEAL_AT = 1_500
-/** When the crow, shooting star or gust sets off in weather without a storm. */
+/** When the petals, shooting star or gust set off in weather without a storm. */
 const SOFT_REVEAL_AT = 600
-const CROW_LIFE = 3.2
 const STAR_SPEED = 1_100
 const GUST_SPEED = 1_200
 
 const clamp01 = (n: number) => Math.min(1, Math.max(0, n))
-const easeInOut = (u: number) => 0.5 - Math.cos(Math.PI * u) / 2
 
-/** A crow seen from below as it climbs: body, head, fanned tail and two flapping wings. */
-function drawCrow(ctx: CanvasRenderingContext2D, x: number, y: number, s: number, phase: number, color: string) {
-  const flap = Math.sin(phase) * 6 * s
+/** A petal: a small oval that tumbles as it flies, so it narrows and widens. */
+function drawPetal(ctx: CanvasRenderingContext2D, x: number, y: number, size: number, rot: number, flip: number, color: string) {
+  ctx.save()
+  ctx.translate(x, y)
+  ctx.rotate(rot)
+  ctx.scale(1, 0.25 + 0.75 * Math.abs(flip))
   ctx.fillStyle = color
   ctx.beginPath()
-  for (const side of [-1, 1]) {
-    ctx.moveTo(x, y - 2 * s)
-    ctx.quadraticCurveTo(x + side * 8 * s, y - 6 * s + flap * 0.5, x + side * 17 * s, y + flap)
-    ctx.quadraticCurveTo(x + side * 9 * s, y + 1 * s + flap * 0.3, x, y + 3 * s)
-  }
+  ctx.ellipse(0, 0, size, size * 0.6, 0, 0, Math.PI * 2)
   ctx.fill()
-  ctx.beginPath()
-  ctx.ellipse(x, y, 3.2 * s, 6.5 * s, 0, 0, Math.PI * 2)
-  ctx.arc(x, y - 7.5 * s, 2.6 * s, 0, Math.PI * 2)
-  ctx.fill()
-  ctx.beginPath()
-  ctx.moveTo(x - 1 * s, y - 9.5 * s)
-  ctx.lineTo(x, y - 12.5 * s)
-  ctx.lineTo(x + 1 * s, y - 9.5 * s)
-  ctx.moveTo(x - 2 * s, y + 5 * s)
-  ctx.lineTo(x - 4 * s, y + 11 * s)
-  ctx.lineTo(x + 4 * s, y + 11 * s)
-  ctx.lineTo(x + 2 * s, y + 5 * s)
-  ctx.fill()
+  ctx.restore()
 }
 
 /** A jagged bolt from above the screen down to (x, y), with a branch or two. */
@@ -292,7 +278,8 @@ function StormCanvas({ scene, dark, stars, reduce }: { scene: Scene; dark: boole
     let revealed = false
     // The name only stops rain once it is fully showing.
     let solid = false
-    let reveal: { kind: 'crow' | 'star' | 'gust'; at: number; x: number; y: number } | null = null
+    let reveal: { kind: 'petals' | 'star' | 'gust'; at: number; x: number; y: number } | null = null
+    let petals: Petal[] = []
     let gustFront = -Infinity
     let nameEl: HTMLElement | null = null
     let shield: Shield | null = null
@@ -368,7 +355,7 @@ function StormCanvas({ scene, dark, stars, reduce }: { scene: Scene; dark: boole
       ctx.clearRect(0, 0, w, h)
 
       // The name appears once: struck by lightning in a storm, swept in by a
-      // gust in snow, uncovered by a climbing crow by day or a shooting star
+      // gust in snow, uncovered by petals on the wind by day or a shooting star
       // at night, and shown at once with reduced motion.
       const wait = scene === 'storm' ? REVEAL_AT : SOFT_REVEAL_AT
       if (!revealed && (reduce || now - started >= wait)) {
@@ -385,7 +372,26 @@ function StormCanvas({ scene, dark, stars, reduce }: { scene: Scene; dark: boole
             el.dataset.lit = 'strike'
             solid = true
           } else {
-            const kind = scene === 'snow' ? 'gust' : dark ? 'star' : 'crow'
+            const kind = scene === 'snow' ? 'gust' : dark ? 'star' : 'petals'
+            if (kind === 'petals') {
+              // A drift of petals, thickest across the name, starting just off to its left.
+              const th = sh.h - 20
+              petals = Array.from({ length: 46 }, () => {
+                const spread = (Math.random() + Math.random() + Math.random() - 1.5) * 2
+                return {
+                  x: sh.left - rand(60, 520),
+                  y: sh.top + sh.h / 2 + spread * th * 1.4,
+                  vx: rand(440, 620),
+                  size: th * rand(0.18, 0.34),
+                  rot: rand(0, Math.PI * 2),
+                  spin: rand(2, 6) * (Math.random() < 0.5 ? -1 : 1),
+                  phase: rand(0, Math.PI * 2),
+                  amp: rand(20, 60),
+                  freq: rand(2, 4),
+                  light: Math.random() < 0.5,
+                }
+              })
+            }
             reveal = { kind, at: now, x: sh.left + sh.w / 2, y: sh.top + sh.h / 2 }
             el.style.setProperty('--reveal', '0')
             el.dataset.lit = kind
@@ -573,37 +579,46 @@ function StormCanvas({ scene, dark, stars, reduce }: { scene: Scene; dark: boole
         const sh = shield
         let p = 0
         let done = false
-        if (reveal.kind === 'crow') {
-          // Up from below the screen, growing as it comes closer, and off the top.
-          const u = k / CROW_LIFE
-          const y = h + 40 - (h + 160) * easeInOut(clamp01(u))
-          const x = reveal.x - w * 0.05 + Math.sin(u * Math.PI * 1.3) * w * 0.07
-          drawCrow(ctx, x, y, 0.45 + 1.7 * clamp01(u), t * 13, 'rgba(17,24,39,0.85)')
-          p = sh ? clamp01((sh.top + sh.h - y) / sh.h) : clamp01(u * 2)
-          done = u >= 1
+        if (reveal.kind === 'petals') {
+          // The wind carries the petals across and the name is there once they pass.
+          for (const pt of petals) {
+            pt.x += pt.vx * dt
+            const py = pt.y + Math.sin(t * pt.freq + pt.phase) * pt.amp
+            drawPetal(ctx, pt.x, py, pt.size, pt.rot + t * pt.spin * 0.5, Math.cos(t * pt.spin + pt.phase), pt.light ? 'rgba(248,200,212,0.9)' : 'rgba(232,150,172,0.85)')
+          }
+          const edge = (sh?.left ?? 0) - 290 + 530 * k - (sh?.w ?? 0) * 0.1
+          p = sh ? clamp01((edge - sh.left) / sh.w) : 1
+          done = petals.every((pt) => pt.x > w + 40)
+          if (done) petals = []
         } else if (reveal.kind === 'star') {
-          // In from the left, just above the name, dipping as it crosses.
+          // In from the left, dipping through the middle of the name, as tall as its letters.
           const angle = 0.12
+          const th = sh ? sh.h - 20 : 24
           const sx = (sh?.left ?? 0) - 260
-          const sy = reveal.y - 34 - 260 * Math.tan(angle)
+          const sy = reveal.y - Math.tan(angle) * (260 + (sh?.w ?? 0) / 2)
           const travel = STAR_SPEED * k
           const hx = sx + Math.cos(angle) * travel
           const hy = sy + Math.sin(angle) * travel
-          const len = Math.min(190, travel)
+          const len = Math.min(Math.max(260, (sh?.w ?? 0) * 0.9), travel)
           const fade = clamp01((w + 200 - hx) / 300)
           const grad = ctx.createLinearGradient(hx, hy, hx - Math.cos(angle) * len, hy - Math.sin(angle) * len)
           grad.addColorStop(0, `rgba(255,255,255,${0.95 * fade})`)
           grad.addColorStop(1, 'rgba(255,255,255,0)')
           ctx.strokeStyle = grad
-          ctx.lineWidth = 1.6
+          ctx.save()
+          ctx.lineCap = 'round'
+          ctx.lineWidth = Math.max(2, th * 0.2)
+          ctx.shadowColor = 'rgba(210,225,255,0.9)'
+          ctx.shadowBlur = th * 0.8
           ctx.beginPath()
           ctx.moveTo(hx, hy)
           ctx.lineTo(hx - Math.cos(angle) * len, hy - Math.sin(angle) * len)
           ctx.stroke()
           ctx.fillStyle = `rgba(255,255,255,${fade})`
           ctx.beginPath()
-          ctx.arc(hx, hy, 1.8, 0, Math.PI * 2)
+          ctx.arc(hx, hy, Math.max(2.5, th * 0.22), 0, Math.PI * 2)
           ctx.fill()
+          ctx.restore()
           p = sh ? clamp01((hx - sh.left) / sh.w) : 1
           done = hx > w + 200
         } else {
