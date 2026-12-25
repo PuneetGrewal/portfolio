@@ -132,9 +132,6 @@ type Bolt = { points: [number, number][]; branches: [number, number][][]; at: nu
 
 const SPLASH_LIFE = 0.35
 const RIPPLE_LIFE = 0.6
-/** How fast the wet shine on the name dries, per second. */
-const DRY_RATE = 0.35
-const DOT = 7
 const STREAK_LIFE = 0.9
 const BOLT_LIFE = 0.45
 /** When the first strike lands, after the page opens. */
@@ -171,8 +168,7 @@ function makeBolt(x: number, y: number, at: number): Bolt {
 
 /**
  * The name as a solid the rain hits. `alpha` is the name's shape, drawn with
- * the page's own font, used to test where a drop lands. Each hit leaves a dot
- * of shine on `wet`, and `view` is that shine cut to the letters.
+ * the page's own font, used to test where a drop lands.
  */
 type Shield = {
   left: number
@@ -182,8 +178,6 @@ type Shield = {
   dpr: number
   alpha: Uint8ClampedArray
   shape: HTMLCanvasElement
-  wet: HTMLCanvasElement
-  view: HTMLCanvasElement
   rect: string
 }
 
@@ -224,8 +218,6 @@ function buildShield(): Shield | null {
     dpr,
     alpha: s.getImageData(0, 0, shape.width, shape.height).data,
     shape,
-    wet: make(),
-    view: make(),
     rect: `${r.left},${r.top},${r.width},${r.height}`,
   }
 }
@@ -265,7 +257,6 @@ function StormCanvas({ scene, dark, stars, reduce }: { scene: Scene; dark: boole
     let bolt: Bolt | null = null
     let revealed = false
     let shield: Shield | null = null
-    let wetDirty = false
     let puddle = 0
     let started = performance.now()
     let nextFlash = started + REVEAL_AT + rand(7_000, 12_000)
@@ -274,15 +265,6 @@ function StormCanvas({ scene, dark, stars, reduce }: { scene: Scene; dark: boole
     let last = started
     let frame = 0
 
-    // A soft white dot, stamped wherever a drop hits the name.
-    const dot = document.createElement('canvas')
-    dot.width = dot.height = DOT * 2
-    const dc = dot.getContext('2d')!
-    const dg = dc.createRadialGradient(DOT, DOT, 0, DOT, DOT, DOT)
-    dg.addColorStop(0, 'rgba(255,255,255,0.55)')
-    dg.addColorStop(1, 'rgba(255,255,255,0)')
-    dc.fillStyle = dg
-    dc.fillRect(0, 0, DOT * 2, DOT * 2)
 
     const resize = () => {
       const dpr = Math.min(window.devicePixelRatio || 1, 2)
@@ -331,12 +313,7 @@ function StormCanvas({ scene, dark, stars, reduce }: { scene: Scene; dark: boole
       return { x: rand(-80, w), y: anywhere ? rand(-h, h) : rand(-h * 0.3, -len), v: rand(900, 1300), len }
     }
 
-    const hitName = (sh: Shield, x: number, y: number) => {
-      const wc = sh.wet.getContext('2d')!
-      wc.setTransform(sh.dpr, 0, 0, sh.dpr, 0, 0)
-      wc.globalCompositeOperation = 'source-over'
-      wc.drawImage(dot, x - sh.left - DOT, y - sh.top - DOT)
-      wetDirty = true
+    const hitName = (x: number, y: number) => {
       // The drop breaks up and the pieces fly off to the sides.
       for (let j = 0; j < 3; j++) bits.push({ x, y: y - 1, vx: rand(-130, 130), vy: -rand(70, 160), age: 0 })
     }
@@ -445,7 +422,8 @@ function StormCanvas({ scene, dark, stars, reduce }: { scene: Scene; dark: boole
         ctx.strokeStyle = dark ? 'rgba(203,213,225,0.34)' : 'rgba(71,85,105,0.32)'
         ctx.lineWidth = 1
         ctx.beginPath()
-        const sh = shield
+        // Until the strike the name isn't there, so the rain falls straight through.
+        const sh = revealed ? shield : null
         for (let i = drops.length - 1; i >= 0; i--) {
           const d = drops[i]
           const x0 = d.x
@@ -460,7 +438,7 @@ function StormCanvas({ scene, dark, stars, reduce }: { scene: Scene; dark: boole
               const px = x0 + ((d.x - x0) * k) / steps
               const py = y0 + ((d.y - y0) * k) / steps
               if (solidAt(sh, px, py)) {
-                hitName(sh, px, py)
+                hitName(px, py)
                 hit = true
                 break
               }
@@ -483,7 +461,7 @@ function StormCanvas({ scene, dark, stars, reduce }: { scene: Scene; dark: boole
 
       if (bits.length) {
         ctx.fillStyle = dark ? 'rgba(203,213,225,0.5)' : 'rgba(71,85,105,0.42)'
-        const sh = shield
+        const sh = revealed ? shield : null
         bits = bits.filter((b) => (b.age += dt) < SPLASH_LIFE)
         for (const b of bits) {
           b.vy += 1400 * dt
@@ -510,30 +488,6 @@ function StormCanvas({ scene, dark, stars, reduce }: { scene: Scene; dark: boole
         }
       }
 
-      // The shine the rain leaves on the name, drying slowly so new hits keep catching the light.
-      const sh = shield
-      if (sh) {
-        const wc = sh.wet.getContext('2d')!
-        wc.setTransform(1, 0, 0, 1, 0, 0)
-        wc.globalCompositeOperation = 'destination-out'
-        wc.fillStyle = `rgba(0,0,0,${Math.min(1, DRY_RATE * dt)})`
-        wc.fillRect(0, 0, sh.wet.width, sh.wet.height)
-        const vc = sh.view.getContext('2d')!
-        if (wetDirty || raining) {
-          vc.setTransform(1, 0, 0, 1, 0, 0)
-          vc.globalCompositeOperation = 'source-over'
-          vc.clearRect(0, 0, sh.view.width, sh.view.height)
-          vc.drawImage(sh.wet, 0, 0)
-          vc.globalCompositeOperation = 'destination-in'
-          vc.drawImage(sh.shape, 0, 0)
-          vc.globalCompositeOperation = 'source-in'
-          vc.fillStyle = dark ? '#e2e8f0' : '#334155'
-          vc.fillRect(0, 0, sh.view.width, sh.view.height)
-          wetDirty = false
-        }
-        ctx.drawImage(sh.view, sh.left, sh.top, sh.w, sh.h)
-      }
-
       // Snow: small flakes drifting down and swaying, settling on the name.
       if (snowing) {
         const need = flakeTarget()
@@ -548,7 +502,7 @@ function StormCanvas({ scene, dark, stars, reduce }: { scene: Scene; dark: boole
           const f = flakes[i]
           f.y += f.v * dt
           const fx = f.x + Math.sin(t * f.freq + f.phase) * f.amp
-          if (f.y > h + 4 || (shield && solidAt(shield, fx, f.y))) {
+          if (f.y > h + 4 || (revealed && shield && solidAt(shield, fx, f.y))) {
             if (snowing) flakes[i] = newFlake(false)
             else flakes.splice(i, 1)
             continue
