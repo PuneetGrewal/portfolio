@@ -6,7 +6,7 @@
  * lightning runs through the letters from where it strikes.
  */
 
-export type FormKind = 'crows' | 'stardust' | 'snow' | 'spark'
+export type FormKind = 'crows' | 'petals' | 'stardust' | 'snow' | 'spark'
 
 type Part = {
   tx: number
@@ -37,7 +37,15 @@ export type Formation = {
   hit?: { x: number; y: number }
   /** Set once the real text has started to take over. */
   handedOver: boolean
+  /** Petals the wind carries past the name and off the right of the screen, after it forms. */
+  strays: Part[]
+  /** Grey streaks that show the wind, for petals. */
+  gusts: Gust[]
+  /** Seconds after `at` when the last stray has left the screen. */
+  straysEnd: number
 }
+
+type Gust = { y: number; delay: number; speed: number; len: number; amp: number; freq: number; phase: number }
 
 const rand = (min: number, max: number) => min + Math.random() * (max - min)
 const clamp01 = (n: number) => Math.min(1, Math.max(0, n))
@@ -82,7 +90,7 @@ export function makeFormation(
   const { w, h } = view
   // Bigger letters get bigger points.
   const scale = Math.min(1.5, Math.max(0.7, name.h / 60))
-  const f: Formation = { kind, at, parts: [], end: 0, handedOver: false }
+  const f: Formation = { kind, at, parts: [], end: 0, handedOver: false, strays: [], gusts: [], straysEnd: 0 }
 
   if (kind === 'stardust') {
     const angle = 0.1
@@ -100,7 +108,20 @@ export function makeFormation(
 
   for (const [tx, ty] of targets) {
     const p: Part = { tx, ty, sx: tx, sy: ty, cx: tx, cy: ty, delay: 0, dur: 0, size: 1, rot: 0, spin: 0, phase: rand(0, Math.PI * 2), amp: 0, freq: rand(2, 4) }
-    if (kind === 'crows') {
+    if (kind === 'petals') {
+      // Blown in from the left on the gust, low and high around the name, and
+      // set down on the letters from left to right.
+      p.sx = -rand(20, 420)
+      p.sy = ty + rand(-170, 170)
+      p.cx = (p.sx + tx) / 2 + rand(-60, 120)
+      p.cy = ty + rand(-140, 140)
+      p.delay = rand(0, 0.45) + ((tx - name.left) / Math.max(1, name.w)) * 0.7
+      p.dur = rand(1.2, 1.8)
+      p.size = rand(1.2, 2.1) * scale
+      p.rot = rand(0, Math.PI * 2)
+      p.spin = rand(4, 9) * (Math.random() < 0.5 ? -1 : 1)
+      p.amp = rand(6, 20)
+    } else if (kind === 'crows') {
       // One flock from off the bottom left corner, swooping up over the name and
       // dropping onto it, the first letters first.
       const a = rand(0, Math.PI * 2)
@@ -145,6 +166,45 @@ export function makeFormation(
     f.end = Math.max(f.end, p.delay + p.dur)
     f.parts.push(p)
   }
+
+  if (kind === 'petals') {
+    // The wind: one wave of streaks that brings the petals in, and a second
+    // that carries a few strays past the finished name and off to the right.
+    const mid = name.top + name.h / 2
+    for (let i = 0; i < 14; i++) {
+      const second = i >= 8
+      f.gusts.push({
+        y: mid + rand(-170, 170),
+        delay: second ? f.end - 0.35 + rand(0, 0.5) : rand(-0.2, 0.5),
+        speed: rand(1_300, 1_800),
+        len: rand(160, 320),
+        amp: rand(6, 18),
+        freq: rand(0.008, 0.016),
+        phase: rand(0, Math.PI * 2),
+      })
+    }
+    for (let i = 0; i < 70; i++) {
+      const y = mid + rand(-150, 150)
+      const p: Part = {
+        tx: w + rand(60, 360),
+        ty: y + rand(-120, 120),
+        sx: -rand(20, 300),
+        sy: y,
+        cx: name.left + name.w * rand(0.3, 1.1),
+        cy: y + rand(-110, 110),
+        delay: f.end - 0.3 + rand(0, 0.7),
+        dur: rand(1.2, 1.7),
+        size: rand(1.4, 2.4) * scale,
+        rot: rand(0, Math.PI * 2),
+        spin: rand(4, 9) * (Math.random() < 0.5 ? -1 : 1),
+        phase: rand(0, Math.PI * 2),
+        amp: rand(10, 26),
+        freq: rand(2, 4),
+      }
+      f.straysEnd = Math.max(f.straysEnd, p.delay + p.dur)
+      f.strays.push(p)
+    }
+  }
   return f
 }
 
@@ -162,7 +222,8 @@ export function drawFormation(
   const k = (now - f.at) / 1000
   const t = now / 1000
   const fade = 1 - clamp01((k - f.end - HOLD) / HANDOVER)
-  if (fade <= 0) return 'done'
+  const straysGone = k >= f.straysEnd
+  if (fade <= 0 && straysGone) return 'done'
 
   if (f.kind === 'stardust' && f.star) {
     // The star itself, bright and as tall as a letter stroke, until it leaves the screen.
@@ -218,6 +279,61 @@ export function drawFormation(
     }
     ctx.fill()
     return k >= f.end + HOLD ? 'handover' : 'forming'
+  }
+
+  if (f.kind === 'petals') {
+    // Grey streaks for the wind, each a short wavy line moving left to right.
+    ctx.save()
+    ctx.lineCap = 'round'
+    ctx.lineWidth = 1.2
+    for (const g of f.gusts) {
+      const a = k - g.delay
+      if (a < 0) continue
+      const head = -g.len + g.speed * a
+      if (head - g.len > view.w) continue
+      const steps = 16
+      for (let i = 0; i < steps; i++) {
+        // Fade in at the tail and out at the head, so each streak has soft ends.
+        const k0 = i / steps
+        const k1 = (i + 1) / steps
+        const x0 = head - g.len * (1 - k0)
+        const x1 = head - g.len * (1 - k1)
+        const alpha = 0.32 * Math.sin(Math.PI * k0)
+        ctx.strokeStyle = dark ? `rgba(203,213,225,${alpha})` : `rgba(100,116,139,${alpha})`
+        ctx.beginPath()
+        ctx.moveTo(x0, g.y + Math.sin(x0 * g.freq + g.phase) * g.amp)
+        ctx.lineTo(x1, g.y + Math.sin(x1 * g.freq + g.phase) * g.amp)
+        ctx.stroke()
+      }
+    }
+    ctx.restore()
+
+    const ink = (alpha: number) => (dark ? `rgba(226,232,240,${alpha})` : `rgba(15,23,42,${alpha})`)
+    const drawPetals = (list: Part[], alpha: number, settle: boolean) => {
+      if (alpha <= 0) return
+      ctx.fillStyle = ink(alpha)
+      ctx.beginPath()
+      for (const p of list) {
+        const raw = (k - p.delay) / p.dur
+        if (raw < 0 || (!settle && raw > 1)) continue
+        const u = settle ? easeOut(clamp01(raw)) : clamp01(raw)
+        const v = 1 - u
+        const x = v * v * p.sx + 2 * u * v * p.cx + u * u * p.tx
+        const loose = settle ? Math.pow(v, 1.5) : 1
+        const y = v * v * p.sy + 2 * u * v * p.cy + u * u * p.ty + Math.sin(t * p.freq + p.phase) * p.amp * loose
+        // Tumbling in the wind, lying flat once it lands.
+        const flip = Math.abs(Math.cos(t * p.spin + p.phase))
+        const rx = p.size * (1 + 0.7 * loose)
+        const ry = Math.max(p.size * 0.45, p.size * (0.25 + 0.65 * (loose > 0.05 ? flip : 1)))
+        const rot = p.rot + t * p.spin * 0.4 * loose
+        ctx.moveTo(x + rx * Math.cos(rot), y + rx * Math.sin(rot))
+        ctx.ellipse(x, y, rx, ry, rot, 0, Math.PI * 2)
+      }
+      ctx.fill()
+    }
+    drawPetals(f.parts, 0.9 * fade, true)
+    drawPetals(f.strays, 0.85, false)
+    return fade <= 0 || k >= f.end + HOLD ? 'handover' : 'forming'
   }
 
   if (f.kind === 'crows') {

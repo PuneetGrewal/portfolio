@@ -336,7 +336,7 @@ function StormCanvas({ scene, dark, stars, reduce }: { scene: Scene; dark: boole
       ctx.clearRect(0, 0, w, h)
 
       // The name forms once, out of the weather: lightning running through the
-      // letters in a storm, snowflakes in snow, a flock of crows by day and stardust at
+      // letters in a storm, snowflakes in snow, petals on a gust of wind by day and stardust at
       // night. With reduced motion it is simply there.
       const wait = scene === 'storm' ? REVEAL_AT : SOFT_REVEAL_AT
       if (!revealed && (reduce || now - started >= wait)) {
@@ -349,7 +349,7 @@ function StormCanvas({ scene, dark, stars, reduce }: { scene: Scene; dark: boole
             el.dataset.lit = 'still'
             solid = true
           } else {
-            const kind: FormKind = scene === 'storm' ? 'spark' : scene === 'snow' ? 'snow' : dark ? 'stardust' : 'crows'
+            const kind: FormKind = scene === 'storm' ? 'spark' : scene === 'snow' ? 'snow' : dark ? 'stardust' : 'petals'
             const targets = sampleTargets(sh.alpha, sh.shape.width, sh.shape.height, sh.dpr, sh.left, sh.top, w < 640 ? 1_400 : 2_600)
             formation = makeFormation(kind, targets, now, { w, h }, { left: sh.left + 10, top: sh.top + 10, w: sh.w - 20, h: sh.h - 20 })
             if (kind === 'spark' && formation.hit) strike(now, dark, formation.hit.x, formation.hit.y)
