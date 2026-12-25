@@ -115,8 +115,8 @@ export function makeFormation(
       p.sy = ty + rand(-170, 170)
       p.cx = (p.sx + tx) / 2 + rand(-60, 120)
       p.cy = ty + rand(-140, 140)
-      p.delay = rand(0, 0.45) + ((tx - name.left) / Math.max(1, name.w)) * 0.7
-      p.dur = rand(1.2, 1.8)
+      p.delay = rand(0, 0.6) + ((tx - name.left) / Math.max(1, name.w)) * 1
+      p.dur = rand(2, 2.8)
       p.size = rand(1.2, 2.1) * scale
       p.rot = rand(0, Math.PI * 2)
       p.spin = rand(4, 9) * (Math.random() < 0.5 ? -1 : 1)
@@ -168,37 +168,41 @@ export function makeFormation(
   }
 
   if (kind === 'petals') {
-    // The wind: one wave of streaks that brings the petals in, and a second
-    // that carries a few strays past the finished name and off to the right.
+    // One gust carries everything. The petals in the middle settle onto the
+    // name; the ones above and below it ride the same wind on past the name
+    // and off the right of the screen.
     const mid = name.top + name.h / 2
-    for (let i = 0; i < 14; i++) {
-      const second = i >= 8
+    const last = f.end
+    for (let i = 0; i < 10; i++) {
       f.gusts.push({
-        y: mid + rand(-170, 170),
-        delay: second ? f.end - 0.35 + rand(0, 0.5) : rand(-0.2, 0.5),
-        speed: rand(1_300, 1_800),
-        len: rand(160, 320),
+        y: mid + rand(-200, 200),
+        delay: rand(-0.3, last * 0.6),
+        speed: rand(850, 1_150),
+        len: rand(180, 340),
         amp: rand(6, 18),
         freq: rand(0.008, 0.016),
         phase: rand(0, Math.PI * 2),
       })
     }
-    for (let i = 0; i < 70; i++) {
-      const y = mid + rand(-150, 150)
+    for (let i = 0; i < 120; i++) {
+      const side = Math.random() < 0.5 ? -1 : 1
+      const y = mid + side * rand(name.h * 0.8, 230)
+      const dur = rand(3.4, 4.6)
       const p: Part = {
-        tx: w + rand(60, 360),
-        ty: y + rand(-120, 120),
-        sx: -rand(20, 300),
-        sy: y,
-        cx: name.left + name.w * rand(0.3, 1.1),
-        cy: y + rand(-110, 110),
-        delay: f.end - 0.3 + rand(0, 0.7),
-        dur: rand(1.2, 1.7),
-        size: rand(1.4, 2.4) * scale,
+        tx: w + rand(60, 300),
+        ty: y + rand(-80, 80),
+        sx: -rand(20, 420),
+        sy: y + rand(-60, 60),
+        cx: w * rand(0.35, 0.65),
+        cy: y + rand(-90, 90),
+        // Same start window as the petals that land, so it is all one wave.
+        delay: rand(0, 1.6),
+        dur,
+        size: rand(1.2, 2.2) * scale,
         rot: rand(0, Math.PI * 2),
         spin: rand(4, 9) * (Math.random() < 0.5 ? -1 : 1),
         phase: rand(0, Math.PI * 2),
-        amp: rand(10, 26),
+        amp: rand(10, 24),
         freq: rand(2, 4),
       }
       f.straysEnd = Math.max(f.straysEnd, p.delay + p.dur)
